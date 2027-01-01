@@ -1,0 +1,158 @@
+namespace hostscope
+
+priv fn apt_protected(name: str, priority: str, section: str) -> bool {
+    if priority == "required" || priority == "important" || section.ends_with("kernel") ||
+        section.ends_with("metapackages") || name.starts_with("linux-") || name.starts_with("grub") ||
+        name.starts_with("systemd") || name.starts_with("cosmic-") || name.starts_with("pop-") ||
+        name.starts_with("dbus") || name.starts_with("libwebkit2gtk") { return true }
+    match name {
+        "apt" | "dpkg" | "sudo" | "network-manager" | "polkitd" | "pkexec" |
+        "gdm3" | "gnome-shell" | "flatpak" | "snapd" | "hostscope" => true,
+        _ => false,
+    }
+}
+
+priv fn deb_rows(text: str, mut rows: Vec<Entry>) {
+    for line in text.lines() {
+        let c = line.split("\t")
+        if c.len() < 8 || c[0] != "installed" || !simple_name(c[1], "-.+:") { continue }
+        let name = c[1]
+        rows.push(Entry { id: name.clone(), name: name.clone(), primary: c[2].clone(), secondary: "APT",
+            state: c[6].clone(), bytes: number(c[3]) * 1024,
+            locked: c[4] == "yes" || c[7] == "yes" || apt_protected(name, c[5], c[6]) })
+    }
+}
+
+priv fn flatpak_size(label: str) -> u64 {
+    let text = label.replace("\u{a0}", " ")
+    let parts = fields(text)
+    if parts.len() < 2 { return 0 }
+    let amount = std.num.parse_f64(parts[0]) ?? return 0
+    if amount < 0.0 || amount > 1000000.0 { return 0 }
+    let scale = match parts[1] {
+        "GB" => 1000000000.0, "MB" => 1000000.0, "kB" => 1000.0, _ => 1.0,
+    }
+    (amount * scale + 0.5).to_u64()
+}
+
+priv fn valid_ref(text: str) -> bool {
+    let parts = text.split("/")
+    parts.len() == 3 && simple_name(parts[0], "._-") && parts[0].contains(".") &&
+        simple_name(parts[1], "_-") && simple_name(parts[2], "._-")
+}
+
+priv fn flatpak_rows(text: str, scope: str, mut rows: Vec<Entry>) {
+    for line in text.lines() {
+        let c = line.split("\t")
+        if c.len() < 4 || !valid_ref(c[0]) { continue }
+        rows.push(Entry { id: c[0].clone(), name: c[1].clone(), primary: c[2].clone(), secondary: scope.clone(),
+            state: "Application", bytes: flatpak_size(c[3]), detail: c[0].clone() })
+    }
+}
+
+priv fn snap_rows(text: str, mut rows: Vec<Entry>) {
+    for line in text.lines() {
+        let c = fields(line)
+        if c.len() < 6 || c[0] == "Name" || !simple_name(c[0], "-_") { continue }
+        rows.push(Entry { id: c[0].clone(), name: c[0].clone(), primary: c[1].clone(), secondary: "Snap",
+            state: c[3].clone(), detail: "Revision ${c[2]}",
+            locked: c[0] == "snapd" || c[0] == "bare" || c[0].starts_with("core") ||
+                c[5].contains("base") || c[5].contains("kernel") || c[5].contains("gadget") })
+    }
+}
+
+priv fn packages(scope: str) -> Inventory needs { std.sys.Process, std.sys.Fs } {
+    let result = Inventory { kind: "packages" }
+    if scope.is_empty() || scope == "APT" {
+        let format = "-f=$${db:Status-Status}\t$${binary:Package}\t$${Version}\t$${Installed-Size}\t$${Essential}\t$${Priority}\t$${Section}\t$${Protected}\n"
+        let .Some(data) = command("/usr/bin/dpkg-query", ["-W", format], 8) else {
+            return failure("The local package database is unavailable.")
+        }
+        deb_rows(data, mut result.rows)
+    }
+    if std.sys.Fs.exists("/usr/bin/flatpak") ?? false {
+        for s in ["Flatpak · User", "Flatpak · System"] {
+            if !scope.is_empty() && scope != s { continue }
+            let arg = if s == "Flatpak · User" { "--user" } else { "--system" }
+            let args: Vec<str> = ["list", arg, "--app", "--columns=ref,name,version,size"]
+            if command("/usr/bin/flatpak", move args, 6) is .Some(data) {
+                flatpak_rows(data, s, mut result.rows)
+            } else { result.notice = "One or more Flatpak installations are unavailable." }
+        }
+    }
+    if (scope.is_empty() || scope == "Snap") && (std.sys.Fs.exists("/run/snapd.socket") ?? false) {
+        if command("/usr/bin/snap", ["list"], 4) is .Some(data) {
+            snap_rows(data, mut result.rows)
+        } else { result.notice = "${result.notice} Could not reach snapd.".trim().clone() }
+    }
+    result.rows.sort_by { a, b => b.bytes.cmp(a.bytes) }
+    result
+}
+
+// Simulate the dependency resolution and accept only a single removal.
+// Never allow unattended dependency changes, upgrades, or purges.
+priv fn isolated_removal(output: str, name: str) -> bool {
+    let count: u64 = 0
+    for line in output.lines() {
+        if line.starts_with("Inst ") || line.starts_with("Conf ") || line.starts_with("Purg ") { return false }
+        if !line.starts_with("Remv ") { continue }
+        let parts = fields(line)
+        if parts.len() < 2 || parts[1] != name { return false }
+        count += 1
+    }
+    count == 1
+}
+
+priv fn uninstall(req: Request, approval: str) -> Inventory needs { std.sys.Process, std.sys.Fs } {
+    if req.scope != "APT" && req.scope != "Snap" && req.scope != "Flatpak · User" && req.scope != "Flatpak · System" {
+        return failure("Choose an installed package.")
+    }
+    let items = packages(req.scope)
+    for row in items.rows {
+        if row.id != req.target || row.secondary != req.scope { continue }
+        if row.locked { return failure("HostScope protects this system component.") }
+        let name = row.id
+        let action = if req.scope == "APT" {
+            let .Some(simulation) = command("/usr/bin/apt-get", ["-s", "remove", "--", name.clone()], 18) else {
+                return failure("APT could not simulate this removal. Nothing has been changed.")
+            }
+            if !isolated_removal(simulation, name) {
+                return failure("APT did not report a single isolated removal. Use the system package manager to review dependencies.")
+            }
+            "APT simulated one removal. Only this package will be passed to dpkg. No purge or automatic dependency removal. Administrator authorization is required."
+        } else if req.scope == "Snap" {
+            "Removes this Snap using its default data retention policy. Administrator authorization may be required."
+        } else {
+            "Removes this Flatpak application. App data and related runtimes are kept."
+        }
+        let info = "${row.secondary} · $name\nVersion ${row.primary}  ${row.detail}"
+        let plan = Inventory { kind: "review", title: "Uninstall ${row.name}?",
+            detail: "$info\n\n$action\n\nClose the app and save your work first.", confirm: "Uninstall", check: info }
+        if !approved(plan, approval) { return plan }
+        let success = "Removed ${row.name}."
+        if req.scope == "APT" {
+            return execute("/usr/bin/pkexec", ["/usr/bin/dpkg", "--remove", "--", name.clone()], success)
+        }
+        if req.scope == "Snap" {
+            return execute("/usr/bin/snap", ["remove", name.clone()], success)
+        }
+        let level = if req.scope == "Flatpak · User" { "--user" } else { "--system" }
+        return execute("/usr/bin/flatpak", ["uninstall", level, "--app", "--noninteractive", "--no-related", "app/$name"], success)
+    }
+    changed()
+}
+
+priv fn updates() -> Inventory needs { std.sys.Process } {
+    let .Some(text) = command("/usr/bin/apt", ["list", "--upgradable"], 12) else {
+        return failure("APT could not read the local list of available updates.")
+    }
+    let result = Inventory { kind: "updates", notice: "Based on the local APT index. Refresh it in your software manager for the latest results." }
+    for line in text.lines() {
+        let parts = fields(line)
+        if parts.len() < 3 { continue }
+        let slash = parts[0].find("/") ?? continue
+        result.rows.push(Entry { name: parts[0][..slash].clone(), secondary: parts[2].clone(),
+            primary: parts[1].clone(), detail: std.text.join(parts.slice(3, parts.len()), " ") })
+    }
+    result
+}

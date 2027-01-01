@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>HostScope</title>
+<style>
+<!-- embed web/style.css -->
+</style>
+</head>
+<body>
+<aside id="rail" aria-label="Navigation"></aside>
+<div id="workspace">
+  <header>
+    <div class="page-title"><h1 id="title">Overview</h1><div id="subtitle"></div></div>
+    <div id="global-tools" class="tools"></div>
+  </header>
+  <main id="main" tabindex="-1">
+    <div id="view"></div>
+  </main>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="toast" aria-live="polite" hidden></div>
+<script>
+"use strict";
+<!-- embed web/core.js -->
+<!-- embed web/desktop.js -->
+<!-- embed web/charts.js -->
+<!-- embed web/monitor.js -->
+<!-- embed web/manage.js -->
+<!-- embed web/app.js -->
+</script>
+</body>
+</html>

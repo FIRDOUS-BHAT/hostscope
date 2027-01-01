@@ -1,0 +1,181 @@
+namespace hostscope
+
+priv fn valid_unit(name: str) -> bool {
+    name.len() > 8 && name.ends_with(".service") && simple_name(name, ".-_:@\\")
+}
+
+priv fn protected_unit(name: str) -> bool {
+    if name.starts_with("systemd-") || name.starts_with("dbus") || name.starts_with("user@") ||
+        name.starts_with("ssh") || name.starts_with("gdm") || name.starts_with("cosmic-") ||
+        name.starts_with("gnome-session") || name.ends_with("@.service") { return true }
+    match name {
+        "polkit.service" | "NetworkManager.service" | "display-manager.service" |
+        "sddm.service" | "lightdm.service" | "login.service" | "networking.service" |
+        "accounts-daemon.service" | "udev.service" | "getty@tty1.service" => true,
+        _ => false,
+    }
+}
+
+priv fn service_rows(output: str, files: str, scope: str, mut rows: Vec<Entry>) {
+    let enabled = Map.new()
+    let known = Map.new()
+    for line in files.lines() {
+        let cols = fields(line.trim())
+        if cols.len() < 2 || !valid_unit(cols[0]) || cols[1] == "alias" { continue }
+        enabled.insert(cols[0].clone(), cols[1].clone())
+    }
+    for line in output.lines() {
+        let cols = fields(line.trim())
+        if cols.len() < 4 || !valid_unit(cols[0]) || cols[1] == "not-found" { continue }
+        let name = cols[0]
+        let description = std.text.join(cols.slice(4, cols.len()), " ")
+        rows.push(Entry {
+            name: name.clone(), id: name.clone(), primary: cols[2].clone(), secondary: scope.clone(),
+            state: enabled.get_cloned(name) ?? "—", detail: description,
+            locked: protected_unit(name),
+        })
+        known.insert(name.clone(), true)
+    }
+    for name in enabled.keys_view() {
+        if known.contains(name) { continue }
+        rows.push(Entry {
+            name: name.clone(), id: name.clone(), primary: "unloaded", secondary: scope.clone(),
+            state: enabled.get_cloned(name) ?? "—", locked: protected_unit(name),
+        })
+    }
+}
+
+priv fn system_args(scope: str, args: Vec<str>) -> Vec<str> {
+    let result: Vec<str> = []
+    if scope == "User" { result.push("--user") }
+    for arg in args { result.push(arg.clone()) }
+    result
+}
+
+priv fn service_list(scope: str) -> Inventory needs { std.sys.Process } {
+    let result = Inventory { kind: "services" }
+    let common: Vec<str> = [ "list-units", "--type=service", "--all", "--no-legend", "--no-pager", "--plain", "--full" ]
+    let files: Vec<str> = [ "list-unit-files", "--type=service", "--no-legend", "--no-pager", "--full" ]
+    let .Some(units) = command("/usr/bin/systemctl", system_args(scope, common), 6) else {
+        result.notice = "$scope services unavailable. Check the systemd session."
+        return result
+    }
+    let states = command("/usr/bin/systemctl", system_args(scope, files), 6) ?? ""
+    if states.is_empty() { result.notice = "$scope boot settings unavailable." }
+    service_rows(units, states, scope, mut result.rows)
+    result
+}
+
+priv fn services() -> Inventory needs { std.sys.Process } {
+    let result = Inventory { kind: "services" }
+    for scope in ["System", "User"] {
+        let list = service_list(scope)
+        if !list.notice.is_empty() { result.notice = "${result.notice} ${list.notice}".trim().clone() }
+        for row in list.rows { result.rows.push(row.clone()) }
+    }
+    result.rows.sort_by { a, b => a.name.cmp(b.name) }
+    result
+}
+
+priv fn unit_action(req: Request, approval: str) -> Inventory needs { std.sys.Process } {
+    let unit = req.target
+    if !valid_unit(unit) || protected_unit(unit) || (req.scope != "System" && req.scope != "User") {
+        return failure("This service is protected or unavailable.")
+    }
+    let impact = match req.action {
+        "start" => "Starts the service now. Its startup setting stays unchanged.",
+        "stop" => "Stops the service now. Connected apps and background work may be interrupted.",
+        "restart" => "Stops and starts the service now. Active connections may be interrupted.",
+        "enable" => "Enables automatic startup without starting the service now.",
+        "disable" => "Disables automatic startup. Other services can still start this unit.",
+        _ => return failure("Unknown service operation."),
+    }
+    for row in service_list(req.scope).rows {
+        if row.id != unit { continue }
+        if (req.action == "enable" && row.state != "disabled") ||
+            (req.action == "disable" && row.state != "enabled") ||
+            row.state.starts_with("masked") { return changed() }
+        let info = "${req.scope} · ${row.primary} · ${row.state}"
+        let plan = Inventory { kind: "review", title: "${req.action} $unit?",
+            detail: "$info\n${row.detail}\n\n$impact", confirm: "Apply change", check: info }
+        if !approved(plan, approval) { return plan }
+        // systemctl itself asks the desktop's authorization agent when needed.
+        let args: Vec<str> = ["--no-pager", "--", req.action.clone(), unit.clone()]
+        return execute("/usr/bin/systemctl", system_args(req.scope, args), "Completed ${req.action} on $unit.")
+    }
+    failure("Refresh services and select an available unit.")
+}
+
+priv fn journal(req: Request) -> Inventory needs { std.sys.Process } {
+    let args: Vec<str> = ["--boot", "--no-pager", "--quiet", "--reverse", "--lines=250", "--output=short-iso"]
+    if req.scope == "User" { args.push("--user") }
+    if req.scope == "Kernel" { args.push("--dmesg") }
+    if !req.target.is_empty() {
+        if !valid_unit(req.target) { return failure("Invalid service.") }
+        args.push("--unit=${req.target}")
+    }
+    if req.action == "errors" { args.push("--priority=err") }
+    if req.action == "warnings" { args.push("--priority=warning") }
+    let .Some(output) = command("/usr/bin/journalctl", move args, 8) else {
+        return failure("The journal is unavailable to this account, or the entries were too large. Try a narrower filter.")
+    }
+    let result = Inventory { kind: "journal" }
+    for line in output.lines() {
+        let sep = line.find(" ") ?? continue
+        if sep < 19 { continue }
+        let text = line[(sep + 1)..]
+        let pos = text.find(" ") ?? continue
+        let message = text[(pos + 1)..]
+        let split = message.find(": ") ?? 0
+        let by = if split > 0 { message[..split].clone() } else { "journal" }
+        let content = if split > 0 { message[(split + 2)..].clone() } else { message.clone() }
+        result.rows.push(Entry { name: bounded(content, 1500), primary: line[..sep].clone(), secondary: by })
+    }
+    if result.rows.is_empty() { result.notice = "No matching entries visible to your account for this boot." }
+    result
+}
+
+priv fn duration_ms(label: str) -> u64 {
+    let milliseconds: f64 = 0.0
+    for part in fields(label) {
+        let scale: f64 = if part.ends_with("ms") { 1.0 } else if part.ends_with("min") { 60000.0 }
+            else if part.ends_with("s") { 1000.0 } else if part.ends_with("h") { 3600000.0 } else { return 0 }
+        let end: u64 = 0
+        while end < part.len() {
+            let c = part.byte(end)
+            if c != 46 && (c < 48 || c > 57) { break }
+            end += 1
+        }
+        let value = std.num.parse_f64(part[..end]) ?? return 0
+        if value > 100000.0 { return 0 }
+        milliseconds += value * scale
+    }
+    (milliseconds + 0.5).to_u64()
+}
+
+priv fn boot_rows(text: str) -> Vec<Entry> {
+    let rows = []
+    for line in text.lines() {
+        let parts = fields(line.trim())
+        if parts.len() < 2 { continue }
+        let last = parts.len() - 1
+        let name = parts[last]
+        let label = std.text.join(parts.slice(0, last), " ")
+        let elapsed = duration_ms(label)
+        if elapsed == 0 || !name.contains(".") { continue }
+        rows.push(Entry { name: name.clone(), id: name.clone(), primary: label, bytes: elapsed,
+            state: if valid_unit(name) { "service" } else { "unit" } })
+    }
+    rows.sort_by { a, b => b.bytes.cmp(a.bytes) }
+    rows
+}
+
+priv fn boot(req: Request) -> Inventory needs { std.sys.Process } {
+    let args: Vec<str> = ["--no-pager", "blame"]
+    let times: Vec<str> = ["--no-pager", "time"]
+    let .Some(data) = command("/usr/bin/systemd-analyze", system_args(req.scope, args), 9) else {
+        return failure("Boot timings are unavailable in this systemd session.")
+    }
+    let summary = command("/usr/bin/systemd-analyze", system_args(req.scope, times), 6) ?? ""
+    Inventory { kind: "boot", rows: boot_rows(data), detail: summary.trim().clone() }
+}

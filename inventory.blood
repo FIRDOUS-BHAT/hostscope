@@ -1,0 +1,15 @@
+namespace hostscope
+
+priv fn xdg(key: str, fallback: str) -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let dir = std.sys.Env.var(key) ?? std.path.join(home, fallback)
+    if home.len() < 2 || !home.starts_with("/") || !dir.starts_with("$home/") ||
+        dir.contains("\x00") || std.path.normalize(dir) != dir { return "" }
+    dir.clone()
+}
+
+priv fn file_key(path: str) -> Option<str> needs { std.sys.Fs } {
+    let stat = std.sys.Fs.stat(path) ?? return .None
+    if stat.kind != .File && stat.kind != .Dir { return .None }
+    .Some("${stat.dev}:${stat.inode}:${stat.changed.ns}:${stat.len}")
+}

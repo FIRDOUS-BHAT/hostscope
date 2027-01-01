@@ -1,0 +1,97 @@
+namespace hostscope
+
+@derive(Copy)
+priv struct Traffic { rx: u64 = 0, tx: u64 = 0 }
+
+@derive(std.Json)
+priv struct Channel { name: str, incoming: u64, outgoing: u64, received: u64, sent: u64 }
+
+priv struct Counters {
+    links: Map<str, Traffic>
+    drives: Map<str, Traffic>
+}
+
+priv fn network(text: str) -> Map<str, Traffic> {
+    let result = Map.new()
+    for line in text.lines() {
+        let sep = line.find(":") ?? continue
+        let name = line[..sep].trim()
+        if name == "lo" { continue }
+        let columns = fields(line[(sep + 1)..].clone())
+        if columns.len() < 16 { continue }
+        result.insert(name.clone(), Traffic { rx: number(columns[0]), tx: number(columns[8]) })
+    }
+    result
+}
+
+// Only whole base block devices. Do not count a write again at the
+// partition, device mapper, loopback, or RAID layers.
+priv fn drive_io(text: str, devices: Map<str, bool>) -> Map<str, Traffic> {
+    let result = Map.new()
+    for line in text.lines() {
+        let columns = fields(line)
+        if columns.len() < 14 { continue }
+        let name = columns[2]
+        if !devices.contains(name) || name.starts_with("dm-") || name.starts_with("md") ||
+            name.starts_with("ram") || name.starts_with("zram") || name.starts_with("loop") { continue }
+        result.insert(name.clone(), Traffic { rx: number(columns[5]) * 512, tx: number(columns[9]) * 512 })
+    }
+    result
+}
+
+priv fn counters() -> Counters needs { std.sys.Fs } {
+    let devices = Map.new()
+    let names = std.sys.Fs.list("/sys/block") ?? []
+    for entry in names { devices.insert(entry.name.clone(), true) }
+    Counters {
+        links: network(std.sys.Fs.read_text("/proc/net/dev") ?? ""),
+        drives: drive_io(std.sys.Fs.read_text("/proc/diskstats") ?? "", devices),
+    }
+}
+
+priv fn measure(latest: Map<str, Traffic>, previous: Map<str, Traffic>, elapsed: u64) -> Vec<Channel> {
+    let rows = []
+    for key in latest.keys_view() {
+        let current = latest.lookup(key) ?? continue
+        let old = previous.lookup(key) ?? current
+        let incoming = delta(current.rx, old.rx) * 1000 / std.num.max(1, elapsed)
+        let outgoing = delta(current.tx, old.tx) * 1000 / std.num.max(1, elapsed)
+        rows.push(Channel { name: key.clone(), incoming, outgoing, received: current.rx, sent: current.tx })
+    }
+    rows.sort_by { a, b => a.name.cmp(b.name) }
+    rows
+}
+
+priv fn physical_rate(rows: Vec<Channel>) -> Traffic needs { std.sys.Fs } {
+    // Ignore bridges and virtual peers in the aggregate when a hardware
+    // adapter is available. Per-link counters still include virtual devices.
+    let found = false
+    let rate = Traffic {}
+    for row in rows {
+        if !(std.sys.Fs.exists("/sys/class/net/${row.name}/device") ?? false) { continue }
+        rate.rx += row.incoming
+        rate.tx += row.outgoing
+        found = true
+    }
+    if found { rate } else { total_rate(rows) }
+}
+
+priv fn total_rate(rows: Vec<Channel>) -> Traffic {
+    let rate = Traffic {}
+    for row in rows {
+        rate.rx += row.incoming
+        rate.tx += row.outgoing
+    }
+    rate
+}
+
+priv fn stall(text: str) -> str {
+    for line in text.lines() {
+        if line.starts_with("some ") {
+            for item in fields(line) {
+                if item.starts_with("avg10=") { return item[6..].clone() }
+            }
+        }
+    }
+    ""
+}

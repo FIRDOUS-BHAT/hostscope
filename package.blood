@@ -1,0 +1,13 @@
+Package {
+    name: "hostscope"
+    version: "0.3.0"
+    toolchain: "0.0.21"
+    entry: "hostscope.main"
+    ffi: Ffi {
+        symbols: ["hostscope_*"]
+        linux: Link {
+            lib_dirs: ["build"]
+            libs: ["hostscope_native", "dl", "webkit2gtk-4.1", "gtk-3", "gdk-3", "cairo", "gobject-2.0", "glib-2.0", "gio-2.0", "json-glib-1.0", "javascriptcoregtk-4.1"]
+        }
+    }
+}

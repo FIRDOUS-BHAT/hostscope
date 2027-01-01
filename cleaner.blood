@@ -1,0 +1,216 @@
+namespace hostscope
+
+priv fn old_logs(base: str, dir: str, cutoff: i64, depth: u64, mut rows: Vec<Entry>) needs { std.sys.Fs } {
+    let files = std.sys.Fs.list(dir) ?? return
+    for file in files {
+        let path = std.path.join(dir, file.name)
+        if !clean_label(file.name) { continue }
+        if file.kind == .Dir && depth < 2 {
+            old_logs(base, path, cutoff, depth + 1, mut rows)
+            continue
+        }
+        if file.kind != .File || (!file.name.ends_with(".log") && !file.name.ends_with(".log.gz") &&
+            !file.name.ends_with(".log.1")) { continue }
+        let stat = std.sys.Fs.stat(path) ?? continue
+        if stat.kind != .File || stat.modified.ns <= 0 || stat.modified.ns > cutoff || stat.len == 0 { continue }
+        rows.push(Entry { name: path[(base.len() + 1)..].clone(), id: path, primary: "Old logs",
+            bytes: stat.len, state: "${stat.dev}:${stat.inode}:${stat.changed.ns}:${stat.len}" })
+    }
+}
+
+priv fn hex_digit(b: u8) -> Option<u8> {
+    if b >= 48 && b <= 57 { return .Some(b - 48) }
+    if b >= 65 && b <= 70 { return .Some(b - 55) }
+    if b >= 97 && b <= 102 { return .Some(b - 87) }
+    .None
+}
+
+priv fn trash_origin(encoded: str) -> Option<str> {
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < encoded.len() {
+        if encoded.byte(i) == 37 {
+            if i + 2 >= encoded.len() { return .None }
+            let high = hex_digit(encoded.byte(i + 1)) ?? return .None
+            let low = hex_digit(encoded.byte(i + 2)) ?? return .None
+            buf.push_byte(high * 16 + low)
+            i += 3
+        } else {
+            buf.push_byte(encoded.byte(i))
+            i += 1
+        }
+    }
+    let raw = buf.to_str() ?? return .None
+    if !raw.starts_with("/") || !clean_label(raw) || std.path.normalize(raw) != raw { return .None }
+    .Some(raw)
+}
+
+priv fn clean_scan(scope: str) -> Inventory needs { Native, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if scope == "Trash" {
+        let data = xdg("XDG_DATA_HOME", ".local/share")
+        let path = "$data/Trash/files"
+        if data.is_empty() || !(std.sys.Fs.exists(path) ?? false) { return Inventory { kind: "cache" } }
+        if Native.safe_dir(path) != 1 || Native.safe_dir("$data/Trash/info") != 1 {
+            return failure("Use your file manager for this Trash location.")
+        }
+        let scan = sizes(path, "cache")
+        let result = Inventory { kind: scan.kind.clone(), title: path, notice: scan.notice.clone() }
+        for row in scan.rows {
+            let info = "$data/Trash/info/${row.name}.trashinfo"
+            let key = file_key(info) ?? continue
+            let record = std.sys.Fs.read_text(info) ?? continue
+            let origin = ""
+            for line in record.lines() {
+                if line.starts_with("Path=") { origin = line[5..].clone() }
+            }
+            let destination = trash_origin(origin) ?? continue
+            result.rows.push(Entry { name: row.name.clone(), primary: "Trash", id: row.id.clone(), detail: destination,
+                bytes: row.bytes, state: "${row.state}:$key" })
+        }
+        return result
+    }
+    if scope != "Cache" && !scope.is_empty() { return failure("Unknown cleanup category.") }
+    let dir = xdg("XDG_CACHE_HOME", ".cache")
+    let home = std.sys.Env.var("HOME") ?? ""
+    if dir != "$home/.cache" || Native.safe_dir(dir) != 1 {
+        return failure("Cleanup requires a local ~/.cache folder owned by your account. Custom locations and links are skipped.")
+    }
+    let result = sizes(dir, "cache")
+    if result.kind == "error" { return result }
+    for row in mut result.rows {
+        row.primary = if row.name == "thumbnails" { "Thumbnails" } else { "App cache" }
+    }
+    let state = xdg("XDG_STATE_HOME", ".local/state")
+    if state == "$home/.local/state" && Native.safe_dir(state) == 1 {
+        old_logs(state, state, std.sys.Clock.wall().ns - 604800000000000, 0, mut result.rows)
+    }
+    result.rows.sort_by { a, b => b.bytes.cmp(a.bytes) }
+    result
+}
+
+// GIO identifies home Trash entries by a single escaped path component.
+// Never empty all volumes, and never accept an arbitrary URI from the UI.
+priv fn trash_uri(name: str) -> str {
+    let hex = "0123456789ABCDEF"
+    let buf = std.bytes.Bytes.new()
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) ||
+            b == 45 || b == 46 || b == 95 || b == 126 {
+            buf.push_byte(b)
+        } else {
+            buf.push_byte(37)
+            buf.push_byte(hex.byte((b / 16).to_u64()))
+            buf.push_byte(hex.byte((b % 16).to_u64()))
+        }
+    }
+    let encoded = buf.to_str() ?? ""
+    "trash:///$encoded"
+}
+
+priv fn cleanup(req: Request, approval: str) -> Inventory needs { Native, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let trash = req.scope == "Trash"
+    let restore = req.action == "Restore"
+    if (trash && !restore && req.action != "Delete") || (!trash && req.action != "Move to Trash") ||
+        req.items.is_empty() || req.items.len() > 60 || Native.uid() == 0 {
+        return failure("Choose between 1 and 60 items for a single review.")
+    }
+    let selected = Map.new()
+    for item in req.items { selected.insert(item.clone(), true) }
+    let scan = clean_scan(req.scope)
+    if scan.kind == "error" { return scan }
+    if !scan.notice.is_empty() { return failure("Please rescan before making changes. The last scan was incomplete.") }
+    let summary: Vec<str> = []
+    let keys: Vec<str> = []
+    let args: Vec<str> = ["trash", "--"]
+    let destinations = Map.new()
+    let home = std.sys.Env.var("HOME") ?? ""
+    let bytes: u64 = 0
+    for row in scan.rows {
+        if !selected.contains(row.id) { continue }
+        if row.state.is_empty() || row.name.is_empty() || row.name.contains("/") && trash { return changed() }
+        if restore {
+            let parent = std.path.parent(row.detail) ?? return changed()
+            if home.len() < 2 || !row.detail.starts_with("$home/") || Native.safe_dir(parent) != 1 ||
+                (std.sys.Fs.exists(row.detail) ?? true) || destinations.contains(row.detail) {
+                return failure("Cannot restore ${row.name}. The original folder must exist inside your home and the destination must be unused. Open Trash for other locations.")
+            }
+            destinations.insert(row.detail.clone(), true)
+        }
+        if !trash { args.push(row.id.clone()) }
+        summary.push(if trash { "${row.name}  →  ${row.detail}" } else { row.id.clone() })
+        keys.push("${row.id}:${row.state}:${row.bytes}")
+        bytes += row.bytes
+    }
+    if summary.len() != req.items.len() { return changed() }
+    let impact = if !trash {
+        "Close affected apps first. Cached downloads and local tools may need rebuilding. Moving items to Trash does not free space until you delete them there."
+    } else if restore {
+        "Restore these items to their original locations. Existing files will not be replaced."
+    } else {
+        "Permanently delete only these items from your home Trash. This cannot be undone. Original paths are shown beside each item."
+    }
+    let detail = "$impact\n\n${summary.len()} selected · $bytes bytes\n\n${std.text.join(summary, "\n")}"
+    if detail.len() > 18000 { return failure("Select fewer items to fit the review.") }
+    let plan = Inventory { kind: "review", title: "${req.action}?", detail,
+        confirm: req.action.clone(), check: std.text.join(keys, "\n") }
+    if !approved(plan, approval) { return plan }
+    if !trash {
+        let result = execute("/usr/bin/gio", move args, "Selection moved to Trash.")
+        if result.kind == "error" { return result }
+        for path in req.items {
+            if std.sys.Fs.exists(path) ?? true { return failure("Some files remain or were recreated. Refresh the list before retrying.") }
+        }
+        return result
+    }
+    let completed: u64 = 0
+    for row in scan.rows {
+        if !selected.contains(row.id) { continue }
+        if Native.trash_item(trash_uri(row.name), row.id, row.detail, if restore { 1 } else { 0 }) != 0 {
+            return failure("Could not verify ${row.name}. Confirmed $completed of ${summary.len()} items before stopping. Check the original folder and your desktop Trash.")
+        }
+        completed += 1
+    }
+    done(if restore { "Selection restored." } else { "Selected Trash items deleted." })
+}
+
+priv fn maintenance() -> Inventory needs { std.sys.Fs, std.sys.Process } {
+    let result = Inventory { kind: "maintenance" }
+    let dir = "/var/cache/apt/archives"
+    let files = std.sys.Fs.list(dir) ?? []
+    let bytes: u64 = 0
+    let count: u64 = 0
+    let keys: Vec<str> = []
+    for file in files {
+        if file.kind != .File || !file.name.ends_with(".deb") { continue }
+        let path = std.path.join(dir, file.name)
+        let stat = std.sys.Fs.stat(path) ?? continue
+        bytes += stat.len
+        keys.push(file_key(path) ?? "")
+        count += 1
+    }
+    result.rows.push(Entry { name: "APT downloads", id: "apt", primary: "$count downloaded packages",
+        detail: "Removes downloaded archives, including partial downloads. Installed packages stay in place.",
+        state: std.text.join(keys, ","), bytes, locked: count == 0 })
+    let usage = command("/usr/bin/journalctl", ["--disk-usage"], 6) ?? ""
+    result.rows.push(Entry { name: "Archived journal", id: "journal", primary: usage.trim().clone(),
+        detail: "Permanently removes archived system journals older than 30 days. Active logs are kept. Total usage includes recent logs.",
+        locked: usage.is_empty() })
+    result
+}
+
+priv fn system_cleanup(req: Request, approval: str) -> Inventory needs { std.sys.Fs, std.sys.Process } {
+    for row in maintenance().rows {
+        if row.id != req.target || row.locked { continue }
+        let effect = if row.id == "apt" { "${row.primary} · ${row.bytes} bytes in complete archives" } else { "Retain 30 days of archived journals" }
+        let plan = Inventory { kind: "review", title: "Clean ${row.name}?",
+            detail: "$effect\n\n${row.detail}\n\nAdministrator authorization is required. This affects the whole computer and cannot be undone.",
+            confirm: "Clean system files", check: row.state.clone() }
+        if !approved(plan, approval) { return plan }
+        if row.id == "apt" {
+            return execute("/usr/bin/pkexec", ["/usr/bin/apt-get", "clean"], "APT archive cleanup completed.")
+        }
+        return execute("/usr/bin/pkexec", ["/usr/bin/journalctl", "--vacuum-time=30d"], "Finished checking archived journals over 30 days old.")
+    }
+    failure("This cleanup is unavailable or has no matching files.")
+}

@@ -1,0 +1,133 @@
+namespace hostscope
+
+test "disk throughput omits partitions and mapping layers" {
+    let names = Map.new()
+    for name in ["nvme0n1", "dm-0", "loop0"] { names.insert(name.clone(), true) }
+    let data = "259 0 nvme0n1 0 0 24 0 0 0 8 0 0 0 0\n259 1 nvme0n1p1 0 0 24 0 0 0 8 0 0 0 0\n253 0 dm-0 0 0 24 0 0 0 8 0 0 0 0\n"
+    let devices = drive_io(data, names)
+    assert devices.len() == 1
+    let nvme = devices.lookup("nvme0n1") ?? Traffic {}
+    assert nvme.rx == 12288
+    assert nvme.tx == 4096
+}
+
+test "counter resets and new devices do not create artificial spikes" {
+    let previous = Map.new()
+    let current = Map.new()
+    previous.insert("eth0", Traffic { rx: 100, tx: 100 })
+    current.insert("eth0", Traffic { rx: 1, tx: 4100 })
+    current.insert("wlan0", Traffic { rx: 987000, tx: 321000 })
+    let result = total_rate(measure(current, previous, 2000))
+    assert result.rx == 0
+    assert result.tx == 2000
+    assert stall("some avg10=1.20 avg60=2.17 total=123\nfull avg10=1.00") == "1.20"
+    assert stall("unavailable") == ""
+}
+
+test "systemd combines scope runtime and unit file settings without duplicate aliases" {
+    let files = "example.service enabled enabled\nother.service disabled enabled\nold.service alias -\n"
+    let units = "example.service loaded active running Example server\nmissing.service not-found inactive dead missing\n"
+    let rows = []
+    service_rows(units, files, "User", mut rows)
+    assert rows.len() == 2
+    assert rows[0].detail == "Example server"
+    assert rows[0].primary == "active"
+    assert rows[0].state == "enabled"
+    assert rows[1].primary == "unloaded"
+    assert rows[1].secondary == "User"
+    assert protected_unit("systemd-logind.service")
+    assert !valid_unit("../../foo.service")
+    assert !valid_unit("--now.service")
+    assert !valid_unit("*.service")
+    assert valid_unit("backup@home.service")
+}
+
+test "boot timings support hours minutes seconds and milliseconds" {
+    assert duration_ms("1min 1.420s") == 61420
+    assert duration_ms("213ms") == 213
+    assert duration_ms("1h 2min") == 3720000
+    let rows = boot_rows(" 234ms file.service\n2.334s demo.service\n  1min 1.00s sda.device\n")
+    assert rows.len() == 3
+    assert rows[0].bytes == 61000
+    assert rows[1].id == "demo.service"
+}
+
+test "autostart toggle preserves keys in secondary desktop actions" {
+    let text = "[Desktop Entry]\nType=Application\nName=App\nExec=/bin/true\nHidden=true\nX-GNOME-Autostart-enabled=false\n[Desktop Action Test]\nHidden=true\n"
+    let changed_text = set_startup(text, true)
+    assert desktop_value(changed_text, "Hidden") == "false"
+    assert desktop_value(changed_text, "X-GNOME-Autostart-enabled") == "true"
+    assert changed_text.contains("Exec=/bin/true")
+    assert changed_text.contains("[Desktop Action Test]\nHidden=true")
+}
+
+test "only isolated APT removals pass review" {
+    assert isolated_removal("Remv demo [3.0]\n", "demo")
+    assert !isolated_removal("Remv demo [3.0]\nRemv utility [2.0]", "demo")
+    assert !isolated_removal("Remv demo [3.0]\nInst other [3.1]\n", "demo")
+    assert !isolated_removal("Purg demo [3.0]\n", "demo")
+    assert !isolated_removal("0 to remove\n", "demo")
+    assert apt_protected("linux-image-generic", "optional", "kernel")
+    assert apt_protected("example", "required", "utils")
+}
+
+test "package inventories exclude residual entries and validate exact refs" {
+    let rows = []
+    deb_rows("installed\tapp\t1.2\t701\tno\toptional\tutilities\tno\nconfig-files\told\t3\t600\tno\toptional\tgames\tno\n", mut rows)
+    assert rows.len() == 1
+    assert rows[0].bytes == 717824
+    assert !rows[0].locked
+    assert valid_ref("org.example.App/x86_64/stable")
+    assert !valid_ref("org.example.App//stable")
+    assert !valid_ref("--all/x86_64/stable")
+    assert flatpak_size("4.1\u{a0}MB") == 4100000
+}
+
+test "software sources redact private URLs and protect distribution sources" {
+    let rows = []
+    source_blocks("  system:\n   Name: OS\n   URIs: https://example.org/os\n   Suites: noble\n\n  editor:\n   Enabled: no\n   URIs: https://example.org/editor\n   Suites: stable\n", true, "", mut rows)
+    assert rows.len() == 2
+    assert rows[0].locked
+    assert !rows[1].locked
+    assert rows[1].primary == "Disabled"
+    legacy_sources("# deb [arch=amd64] https://user:private@example.org/ stable main\n", "old.list", mut rows)
+    assert rows[2].locked
+    assert rows[2].primary == "Disabled"
+    assert !rows[2].secondary.contains("private")
+    assert !public_source("https://mirror.invalid/feed?token=sensitive").contains("sensitive")
+}
+
+test "approval matches all plan fields and the same target" {
+    let plan = Inventory { kind: "review", title: "Confirm", detail: "Test", confirm: "Review", check: "original" }
+    let approval = std.json.encode(plan)
+    assert approved(plan, approval)
+    assert !approved(plan, "")
+    plan.check = "replacement"
+    assert !approved(plan, approval)
+    assert !approved(done("ok"), approval)
+}
+
+test "trash names stay a single escaped component" {
+    assert trash_uri("a b#c%") == "trash:///a%20b%23c%25"
+    assert trash_uri("a/b") == "trash:///a%2Fb"
+    assert !clean_label("trick\nfile")
+    assert !clean_label("test\u{202e}abc")
+    assert bounded("äbcde", 1) == "…"
+}
+
+test "volume table handles mount names containing spaces" {
+    let disk = volumes_from("Filesystem Type 1B-blocks Used Avail Mounted on\n/dev/sda1 ext4 200 120 60 /media/Local Files\n")
+    assert disk.rows.len() == 1
+    assert disk.rows[0].name == "/media/Local Files"
+    assert disk.rows[0].free == 60
+    assert disk.rows[0].bytes == 120
+}
+
+test "trash origins decode UTF-8 and reject non-local or ambiguous paths" {
+    let path = trash_origin("/home/demo/Folder%20%23%20%C3%A4%20%25") ?? ""
+    assert path == "/home/demo/Folder # ä %"
+    assert trash_origin("/home/demo/%00").is_none()
+    assert trash_origin("/home/demo/%GG").is_none()
+    assert trash_origin("/home/demo/%2E%2e/stray").is_none()
+    assert trash_origin("relative/path").is_none()
+}

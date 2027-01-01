@@ -1,0 +1,20 @@
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/bloodstation
+
+/build/
+/hostscope
+
+
+# Local artifacts
+__pycache__/
+*.pyc
+.venv/
+.env
+*.deb

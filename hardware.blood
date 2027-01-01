@@ -1,0 +1,124 @@
+namespace hostscope
+
+priv fn read_value(path: str) -> str needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? return ""
+    text.trim().clone()
+}
+
+priv fn sensor_class(name: str) -> str {
+    match name {
+        "k10temp" | "coretemp" | "zenpower" | "cpu_thermal" => "CPU",
+        "amdgpu" | "nouveau" | "i915" | "nvidia" => "GPU",
+        "drivetemp" | "nvme" => "Drive",
+        _ => "Board",
+    }
+}
+
+priv fn temperatures(mut rows: Vec<Entry>) needs { std.sys.Fs } {
+    let root = "/sys/class/hwmon"
+    let devices = std.sys.Fs.list(root) ?? return
+    for device in devices {
+        let dir = std.path.join(root, device.name)
+        let chip = read_value("$dir/name")
+        let group = sensor_class(chip)
+        if group == "GPU" && read_value("$dir/device/power/runtime_status") == "suspended" { continue }
+        let files = std.sys.Fs.list(dir) ?? continue
+        for file in files {
+            let key = file.name
+            if (!key.starts_with("temp") && !key.starts_with("fan")) || !key.ends_with("_input") { continue }
+            let raw = read_value("$dir/$key")
+            let value = std.num.parse_u64(raw) ?? continue
+            let base = key[..(key.len() - 6)]
+            let label = read_value("$dir/${base}_label")
+            let title = if label.is_empty() { base.clone() } else { bounded(label, 60) }
+            let id = "${device.name}-$base"
+            if key.starts_with("fan") {
+                rows.push(Entry { id, name: title, primary: "Fan", secondary: chip.clone(), bytes: value })
+            } else if value > 0 && value < 180000 {
+                let critical = number(read_value("$dir/${base}_crit"))
+                rows.push(Entry { id, name: title, primary: "Temperature", state: group.clone(),
+                    secondary: chip.clone(), bytes: value, total: critical })
+            }
+        }
+    }
+}
+
+priv fn batteries(mut rows: Vec<Entry>) needs { std.sys.Fs } {
+    let root = "/sys/class/power_supply"
+    let names = std.sys.Fs.list(root) ?? return
+    for name in names {
+        let dir = std.path.join(root, name.name)
+        if read_value("$dir/type") != "Battery" || read_value("$dir/present") == "0" { continue }
+        let capacity = std.num.parse_u64(read_value("$dir/capacity")) ?? continue
+        let unit = if read_value("$dir/energy_full").is_empty() { "charge" } else { "energy" }
+        let full = number(read_value("$dir/${unit}_full"))
+        let design = number(read_value("$dir/${unit}_full_design"))
+        let cycles = read_value("$dir/cycle_count")
+        let health = if design > 0 && full > 0 { "${100 * full / design}%" } else { "" }
+        rows.push(Entry { id: name.name.clone(), name: name.name.clone(), primary: "Battery",
+            secondary: read_value("$dir/status"), bytes: capacity, detail: health,
+            total: number(read_value("$dir/power_now")), state: cycles })
+    }
+}
+
+priv fn graphics(mut rows: Vec<Entry>) needs { std.sys.Fs } {
+    let root = "/sys/class/drm"
+    let cards = std.sys.Fs.list(root) ?? return
+    for card in cards {
+        if !card.name.starts_with("card") || card.name.contains("-") { continue }
+        let dir = "$root/${card.name}/device"
+        let vendor = match read_value("$dir/vendor") {
+            "0x1002" => "AMD", "0x8086" => "Intel", "0x10de" => "NVIDIA", _ => "GPU",
+        }
+        let mode = read_value("$dir/power/runtime_status")
+        let row = Entry { id: card.name.clone(), name: "$vendor · ${card.name}", secondary: mode, primary: "Graphics" }
+        if row.secondary != "suspended" {
+            row.state = read_value("$dir/gpu_busy_percent")
+            row.total = number(read_value("$dir/mem_info_vram_total"))
+            row.bytes = number(read_value("$dir/mem_info_vram_used"))
+        }
+        rows.push(move row)
+    }
+}
+
+priv fn interfaces(mut rows: Vec<Entry>) needs { std.sys.Fs } {
+    let root = "/sys/class/net"
+    let list = std.sys.Fs.list(root) ?? return
+    for item in list {
+        if item.name == "lo" { continue }
+        let dir = std.path.join(root, item.name)
+        let speed = number(read_value("$dir/speed"))
+        let state = if std.sys.Fs.exists("$dir/wireless") ?? false { "Wireless" }
+            else if std.sys.Fs.exists("$dir/device") ?? false { "Wired" } else { "Virtual" }
+        rows.push(Entry { id: item.name.clone(), name: item.name.clone(), primary: "Network",
+            secondary: read_value("$dir/operstate"), state, bytes: speed, total: number(read_value("$dir/mtu")) })
+    }
+}
+
+priv fn host_info() -> Inventory needs { std.sys.Fs, std.sys.Env } {
+    let result = Inventory { kind: "hardware" }
+    let os = read_value("/etc/os-release")
+    let release = ""
+    for line in os.lines() {
+        if line.starts_with("PRETTY_NAME=") { release = line[12..].clone().replace("\"", ""); break }
+    }
+    let model = ""
+    let cpuinfo = read_value("/proc/cpuinfo")
+    for line in cpuinfo.lines() {
+        if !line.starts_with("model name") && !line.starts_with("Hardware") { continue }
+        let sep = line.find(":") ?? continue
+        model = line[(sep + 1)..].trim().clone()
+        break
+    }
+    let session = std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? ""
+    let base = "/sys/devices/system/cpu/cpufreq/policy0"
+    result.rows.push(Entry { id: "os", name: release, primary: "System", secondary: session,
+        detail: read_value("/proc/sys/kernel/osrelease"), state: read_value("/sys/class/dmi/id/product_name") })
+    result.rows.push(Entry { id: "cpu", name: model, primary: "Processor",
+        secondary: read_value("$base/scaling_governor"), bytes: number(read_value("$base/scaling_cur_freq")) })
+    temperatures(mut result.rows)
+    batteries(mut result.rows)
+    graphics(mut result.rows)
+    interfaces(mut result.rows)
+    result
+}

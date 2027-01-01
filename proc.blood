@@ -1,0 +1,169 @@
+namespace hostscope
+
+@derive(Copy)
+priv struct Cpu {
+    total: u64 = 0
+    idle: u64 = 0
+}
+
+@derive(Copy)
+priv struct ProcessTime {
+    ticks: u64 = 0
+    started: u64 = 0
+}
+
+priv struct Process {
+    pid: u64
+    name: str
+    state: str
+    time: ProcessTime
+    rss: u64
+    parent: u64
+    threads: u64
+    virtual_kib: u64
+    nice: i64
+    cpu: u64 = 0
+}
+
+@derive(Copy)
+priv struct Memory {
+    total: u64 = 0
+    used: u64 = 0
+    swap_total: u64 = 0
+    swap_used: u64 = 0
+}
+
+priv struct Sample {
+    cpu: Map<str, Cpu>
+    times: Map<u64, ProcessTime>
+    processes: Vec<Process>
+    memory: Memory
+    load: str
+    at: u64
+}
+
+priv fn fields(line: str) -> Vec<str> {
+    let parts = []
+    for field in line.split(" ") {
+        if !field.is_empty() { parts.push(field.clone()) }
+    }
+    parts
+}
+
+priv fn number(field: str) -> u64 {
+    std.num.parse_u64(field) ?? 0
+}
+
+priv fn delta(current: u64, previous: u64) -> u64 {
+    if current >= previous { current - previous } else { 0 }
+}
+
+priv fn cpus(text: str) -> Map<str, Cpu> {
+    let result = Map.new()
+    for line in text.lines() {
+        if !line.starts_with("cpu") { break }
+        let parts = fields(line)
+        if parts.len() < 5 { continue }
+        let total: u64 = 0
+        // Linux already includes guest ticks in user and nice.
+        for i in 1..std.num.min(parts.len(), 9) {
+            total += number(parts[i])
+        }
+        let wait = if parts.len() > 5 { number(parts[5]) } else { 0 }
+        result.insert(parts[0].clone(), Cpu { total, idle: number(parts[4]) + wait })
+    }
+    result
+}
+
+priv fn cpu_use(current: Cpu, previous: Cpu) -> u64 {
+    let total = delta(current.total, previous.total)
+    if total == 0 { return 0 }
+    delta(total, delta(current.idle, previous.idle)) * 100 / total
+}
+
+priv fn memory(text: str) -> Memory {
+    let result = Memory {}
+    let available: u64 = 0
+    let swap_free: u64 = 0
+    for line in text.lines() {
+        let parts = fields(line)
+        if parts.len() < 2 { continue }
+        match parts[0] {
+            "MemTotal:" => result.total = number(parts[1]),
+            "MemAvailable:" => available = number(parts[1]),
+            "SwapTotal:" => result.swap_total = number(parts[1]),
+            "SwapFree:" => swap_free = number(parts[1]),
+            _ => {},
+        }
+    }
+    result.used = delta(result.total, available)
+    result.swap_used = delta(result.swap_total, swap_free)
+    result
+}
+
+priv fn safe_name(name: str) -> str {
+    let safe = std.bytes.Bytes.with_capacity(name.len())
+    for i in 0..name.len() {
+        let byte = name.byte(i)
+        if byte >= 32 && byte <= 126 { safe.push_byte(byte) } else { safe.push_byte(63) }
+    }
+    safe.to_str() ?? "?"
+}
+
+priv fn process(pid: u64, stat: str, page_kib: u64) -> Option<Process> {
+    let open = stat.find("(") ?? return .None
+    let close = stat.len()
+    while close > open {
+        close -= 1
+        if stat.byte(close) == 41 { break }
+    }
+    if close <= open || close + 2 >= stat.len() { return .None }
+    let parts = fields(stat[(close + 2)..].trim())
+    if parts.len() < 22 { return .None }
+    let time = ProcessTime { ticks: number(parts[11]) + number(parts[12]), started: number(parts[19]) }
+    .Some(Process {
+        pid,
+        name: safe_name(stat[(open + 1)..close]),
+        state: safe_name(parts[0]),
+        time,
+        parent: number(parts[1]),
+        threads: number(parts[17]),
+        virtual_kib: number(parts[20]) / 1024,
+        nice: std.num.parse_i64(parts[16]) ?? 0,
+        rss: number(parts[21]) * page_kib,
+    })
+}
+
+priv fn sample(previous: Sample) -> Sample needs { std.sys.Fs, Native } fails { std.sys.IoError, std.Malformed } {
+    let at = Native.now()
+    let elapsed = delta(at, previous.at)
+    let tick_rate = Native.ticks()
+    let page_kib = Native.page_kib()
+    let processes = []
+    let times = Map.new()
+    let cpu_text = std.sys.Fs.read_text("/proc/stat")?
+    let mem_text = std.sys.Fs.read_text("/proc/meminfo")?
+    let load_text = std.sys.Fs.read_text("/proc/loadavg") ?? ""
+    let load_parts = fields(load_text)
+    let load = if load_parts.len() >= 3 { "${load_parts[0]} ${load_parts[1]} ${load_parts[2]}" } else { "-" }
+    for entry in std.sys.Fs.list("/proc")? {
+        let pid = number(entry.name)
+        if pid == 0 { continue }
+        let stat = std.sys.Fs.read_text("/proc/$pid/stat") ?? continue
+        let .Some(p) = process(pid, stat, page_kib) else { continue }
+        if elapsed > 0 && previous.at > 0 {
+            if previous.times.lookup(pid) is .Some(old) {
+                if old.started == p.time.started {
+                    p.cpu = delta(p.time.ticks, old.ticks) * 100000 / (tick_rate * elapsed)
+                }
+            }
+        }
+        times.insert(pid, p.time)
+        processes.push(move p)
+    }
+    Sample { cpu: cpus(cpu_text), times, processes, memory: memory(mem_text), load, at }
+}
+
+priv fn empty_sample() -> Sample {
+    Sample { cpu: Map.new(), times: Map.new(), processes: [], memory: Memory {}, load: "-", at: 0 }
+}

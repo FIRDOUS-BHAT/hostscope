@@ -1,0 +1,157 @@
+namespace hostscope
+
+priv fn clean_label(text: str) -> bool {
+    if text.is_empty() || text.contains("\u{202e}") || text.contains("\u{202d}") { return false }
+    for i in 0..text.len() {
+        if text.byte(i) < 32 || text.byte(i) == 127 { return false }
+    }
+    true
+}
+
+priv fn sizes(path: str, kind: str) -> Inventory needs { std.sys.Process, std.sys.Fs } {
+    let result = Inventory { kind: kind.clone(), title: path.clone() }
+    let cmd = std.sys.command("/usr/bin/du")
+    cmd.args = ["--null", "--one-file-system", "--all", "--max-depth=1", "--block-size=1", "--", path.clone()]
+    cmd.timeout_ns = if kind == "analyze" { 180000000000 } else { 35000000000 }
+    let run = std.sys.run_bytes(cmd, 4194304) ?? return failure("This scan timed out or could not start. Try a smaller folder.")
+    if run.timed_out { return failure("This scan timed out. Try a smaller folder.") }
+    if run.truncated || run.status != (.Code { code: 0 }) {
+        result.notice = "Partial scan. Some files are unavailable or changed while scanning."
+    }
+    let output = std.text.from_utf8(run.stdout) ?? return failure("This folder contains filenames that cannot be displayed.")
+    for line in output.split("\x00") {
+        let sep = line.find("\t") ?? continue
+        let name = line[(sep + 1)..]
+        if name == path {
+            result.detail = line[..sep].clone()
+            continue
+        }
+        if !name.starts_with("$path/") || !clean_label(name) { continue }
+        let leaf = name[(path.len() + 1)..]
+        if leaf.contains("/") || leaf == "." || leaf == ".." { continue }
+        let stat = std.sys.Fs.stat(name) ?? continue
+        if stat.kind != .File && stat.kind != .Dir { continue }
+        let entry = if stat.kind == .Dir { "Folder" } else { "File" }
+        result.rows.push(Entry { id: name.clone(), name: leaf.clone(), primary: entry,
+            bytes: number(line[..sep]), state: file_key(name) ?? "" })
+    }
+    result.rows.sort_by { a, b => b.bytes.cmp(a.bytes) }
+    result
+}
+
+priv fn browse_folder(path: str) -> Inventory needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(path) ?? return failure("Could not read this folder.")
+    let result = Inventory { kind: "browse", title: path.clone() }
+    for item in entries {
+        if (item.kind != .Dir && item.kind != .File) || !clean_label(item.name) { continue }
+        if result.rows.len() >= 3000 {
+            result.notice = "Showing the first 3,000 items. Calculate sizes to see the largest."
+            break
+        }
+        let id = std.path.join(path, item.name)
+        let size = if item.kind == .File { (std.sys.Fs.stat(id) ?? continue).len } else { 0 }
+        result.rows.push(Entry { id, name: item.name.clone(), bytes: size,
+            primary: if item.kind == .Dir { "Folder" } else { "File" } })
+    }
+    result.rows.sort_by { a, b => b.primary.cmp(a.primary) }
+    result
+}
+
+priv fn analyze(target: str, measure_sizes: bool) -> Inventory needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let path = if target.is_empty() { home.clone() } else { target.clone() }
+    if home.len() < 2 || !home.starts_with("/") || !clean_label(path) ||
+        (path != home && !path.starts_with("$home/")) || std.path.normalize(path) != path ||
+        (std.sys.Fs.resolve(path) ?? "") != path { return failure("Select a local folder inside your home. Links are skipped.") }
+    let stat = std.sys.Fs.stat(path) ?? return failure("This folder is unavailable.")
+    if stat.kind != .Dir { return failure("Select a folder to analyze.") }
+    let result = if measure_sizes { sizes(path, "analyze") } else { browse_folder(path) }
+    result.check = home.clone()
+    if result.rows.len() > 3000 {
+        result.rows = result.rows.slice(0, 3000)
+        result.notice = "Showing the 3,000 largest entries in this folder."
+    }
+    result
+}
+
+priv fn volumes_from(text: str) -> Inventory {
+    let result = Inventory { kind: "volumes" }
+    for line in text.lines() {
+        let cols = fields(line)
+        if cols.len() < 6 || number(cols[2]) == 0 || cols[1] == "efivarfs" { continue }
+        let mount = std.text.join(cols.slice(5, cols.len()), " ")
+        if !mount.starts_with("/") { continue }
+        result.rows.push(Entry { name: mount, primary: cols[0].clone(), secondary: cols[1].clone(),
+            total: number(cols[2]), bytes: number(cols[3]), free: number(cols[4]) })
+    }
+    result
+}
+
+priv fn volumes() -> Inventory needs { std.sys.Process } {
+    let args: Vec<str> = ["-B1", "-l", "--output=source,fstype,size,used,avail,target",
+        "-x", "tmpfs", "-x", "devtmpfs", "-x", "squashfs"]
+    let data = command("/usr/bin/df", move args, 6) ?? return failure("Could not read the local filesystems.")
+    volumes_from(data)
+}
+
+// Search regular files in visible folders only. The filename is a literal
+// substring, including any shell or glob metacharacters the user typed.
+priv fn name_pattern(input: str) -> str {
+    let safe = input.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?").replace("[", "\\[")
+    "*$safe*"
+}
+
+priv fn find_files(req: Request) -> Inventory needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.len() < 2 || !home.starts_with("/") || (std.sys.Fs.resolve(home) ?? "") != home {
+        return failure("A local home directory is required for file search.")
+    }
+    let size = match req.scope {
+        "0" => "", "10" => "+10M", "100" => "+100M", "500" => "+500M", "1024" => "+1024M", "4096" => "+4096M",
+        _ => return failure("Choose a file size filter."),
+    }
+    let recent = match req.action {
+        "0" => "", "1" => "-1", "7" => "-7", "30" => "-30",
+        _ => return failure("Choose a modification date."),
+    }
+    if req.target.len() > 240 || (!req.target.is_empty() && !clean_label(req.target)) ||
+        (size.is_empty() && req.target.len() < 2 && recent.is_empty()) {
+        return failure("Enter at least two characters, a minimum size, or a date filter.")
+    }
+    let args: Vec<str> = [home.clone(), "-xdev", "-name", ".*", "-prune", "-o", "-type", "f"]
+    if !req.target.is_empty() {
+        args.push("-iname")
+        args.push(name_pattern(req.target))
+    }
+    if !size.is_empty() { args.push("-size"); args.push(size) }
+    if !recent.is_empty() { args.push("-mtime"); args.push(recent) }
+    args.push("-printf")
+    args.push("%s\\t%T@\\t%p\\0")
+    let cmd = std.sys.command("/usr/bin/find")
+    cmd.args = move args
+    cmd.timeout_ns = 30000000000
+    let run = std.sys.run_bytes(cmd, 2097152) ?? return failure("Could not finish the search. Try a narrower filter.")
+    if run.timed_out { return failure("Search exceeded 30 seconds. Try a narrower filter.") }
+    let data = std.text.from_utf8(run.stdout) ?? return failure("Some results contain filenames that cannot be displayed.")
+    let result = Inventory { kind: "finder", title: home.clone() }
+    if run.truncated || run.status != (.Code { code: 0 }) {
+        result.notice = "Partial results. Some paths are inaccessible or the result was too large. Refine your filters."
+    }
+    if data.is_empty() { return result }
+    let lines = data.split("\x00")
+    for i in 0..(lines.len() - 1) {
+        let cols = lines[i].split("\t")
+        if cols.len() != 3 || !cols[2].starts_with("$home/") || !clean_label(cols[2]) { continue }
+        let parent = std.path.parent(cols[2]) ?? continue
+        let name = cols[2][(parent.len() + 1)..]
+        let seconds = cols[1].split(".")
+        result.rows.push(Entry { name: name.clone(), id: cols[2].clone(), primary: parent,
+            bytes: number(cols[0]), total: number(seconds[0]) })
+    }
+    result.rows.sort_by { a, b => b.bytes.cmp(a.bytes) }
+    if result.rows.len() > 1000 {
+        result.rows = result.rows.slice(0, 1000)
+        result.notice = "${result.notice} Showing the largest 1,000 matches.".trim().clone()
+    }
+    result
+}

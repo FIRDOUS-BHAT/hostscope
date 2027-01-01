@@ -1,0 +1,18 @@
+namespace hostscope
+
+test "startup parser observes the Desktop Entry section and hidden override" {
+    let file = "[Desktop Entry]\nName=Example\nHidden=true\n[Desktop Action Open]\nName=Open action\n"
+    let .Some(entry) = startup_entry(file, "example.desktop", "User") else { assert false; return }
+    assert entry.name == "Example"
+    assert entry.primary == "Disabled"
+    assert startup_entry("[Desktop Action Open]\nName=Open\n", "invalid.desktop", "User").is_none()
+}
+
+test "network counters exclude loopback and retain the receive and transmit byte fields" {
+    let data = "lo: 12 1 0 0 0 0 0 0 15 1 0 0 0 0 0 0\neth0: 23 2 0 0 0 0 0 0 31 2 0 0 0 0 0 0\n"
+    let counters = network(data)
+    assert counters.lookup("lo").is_none()
+    let link = counters.lookup("eth0") ?? Traffic {}
+    assert link.rx == 23
+    assert link.tx == 31
+}

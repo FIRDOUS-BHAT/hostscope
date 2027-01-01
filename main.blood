@@ -1,0 +1,179 @@
+namespace hostscope
+
+priv extern service Native {
+    fn open(mode: i32) -> i32 = "hostscope_open";
+    fn pump() -> i32 = "hostscope_pump";
+    fn tray_reading(cpu: u64, memory: u64) -> () = "hostscope_tray_reading";
+    fn interval() -> u64 = "hostscope_interval";
+    fn owner(pid: u64) -> u64 = "hostscope_owner";
+    fn uid() -> u64 = "hostscope_uid";
+    fn signal_process(pid: u64, started: u64, action: i32) -> i32 = "hostscope_signal_process";
+    fn trash_item(uri: [u8], path: [u8], origin: [u8], restore: i32) -> i32 = "hostscope_trash_item";
+    fn safe_dir(path: [u8]) -> i32 = "hostscope_safe_dir";
+    fn install_entry(path: [u8], content: [u8], replace: i32) -> i32 = "hostscope_install_entry";
+    fn publish(data: [u8]) -> () = "hostscope_publish";
+    fn smoke() -> i32 = "hostscope_smoke";
+    fn now() -> u64 = "hostscope_now";
+    fn ticks() -> u64 = "hostscope_ticks";
+    fn page_kib() -> u64 = "hostscope_page_kib";
+    fn disk_kib(used: i32) -> u64 = "hostscope_disk_kib";
+}
+
+@derive(std.Json)
+priv struct ProcessRow {
+    pid: u64, name: str, state: str, cpu: u64, rss: u64, parent: u64,
+    threads: u64, nice: i64, virtual_kib: u64, started: u64, uid: u64
+}
+
+@derive(std.Json)
+priv struct Dashboard {
+    kind: str = "snapshot"
+    cpu: u64
+    cores: Vec<u64>
+    memory: u64
+    memory_total: u64
+    swap: u64
+    swap_total: u64
+    disk: u64
+    disk_total: u64
+    rx: u64
+    tx: u64
+    read: u64
+    written: u64
+    drives: Vec<Channel>
+    links: Vec<Channel>
+    pressure_cpu: str
+    pressure_mem: str
+    pressure_io: str
+    uid: u64
+    ticks: u64
+    disk_free: u64
+    uptime: u64
+    load: str
+    processes: Vec<ProcessRow>
+}
+
+priv fn dashboard(current: Sample, previous: Sample, io: Counters, old_io: Counters) -> Dashboard needs { Native, std.sys.Fs } {
+    let totals = current.cpu.lookup("cpu") ?? Cpu {}
+    let per_core = []
+    for key in current.cpu.keys_view() {
+        if key == "cpu" { continue }
+        let cpu = current.cpu.lookup(key) ?? Cpu {}
+        per_core.push(cpu_use(cpu, previous.cpu.lookup(key) ?? cpu))
+    }
+    let elapsed = std.num.max(1, delta(current.at, previous.at))
+    let links = measure(io.links, old_io.links, elapsed)
+    let rate = physical_rate(links)
+    let drives = measure(io.drives, old_io.drives, elapsed)
+    let disk_rate = total_rate(drives)
+    let uptime = std.sys.Fs.read_text("/proc/uptime") ?? "0"
+    let end = uptime.find(".") ?? uptime.len()
+    let rows = []
+    for p in current.processes {
+        rows.push(ProcessRow { pid: p.pid, name: p.name.clone(), state: p.state.clone(), cpu: p.cpu,
+            rss: p.rss, parent: p.parent, threads: p.threads, nice: p.nice, virtual_kib: p.virtual_kib,
+            started: p.time.started, uid: Native.owner(p.pid) })
+    }
+    Dashboard {
+        cpu: cpu_use(totals, previous.cpu.lookup("cpu") ?? totals),
+        cores: per_core,
+        memory: current.memory.used,
+        memory_total: current.memory.total,
+        swap: current.memory.swap_used,
+        swap_total: current.memory.swap_total,
+        disk: Native.disk_kib(1),
+        disk_total: Native.disk_kib(0),
+        rx: rate.rx,
+        tx: rate.tx,
+        links,
+        read: disk_rate.rx,
+        written: disk_rate.tx,
+        drives,
+        pressure_cpu: stall(std.sys.Fs.read_text("/proc/pressure/cpu") ?? ""),
+        pressure_mem: stall(std.sys.Fs.read_text("/proc/pressure/memory") ?? ""),
+        pressure_io: stall(std.sys.Fs.read_text("/proc/pressure/io") ?? ""),
+        uid: Native.uid(),
+        ticks: Native.ticks(),
+        disk_free: Native.disk_kib(2),
+        uptime: number(uptime[..end]),
+        load: current.load.clone(),
+        processes: rows,
+    }
+}
+
+priv fn run(mode: str) -> u8 needs { Native, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError, std.Malformed } {
+    if mode == "--worker" { return worker()? }
+    let screen: i32 = match mode {
+        "--ui-smoke" => 1, "--processes" => 2, "--cleaner" => 3, "--storage" => 4, _ => 0,
+    }
+    if mode != "--snapshot" && Native.open(screen) == 0 {
+        std.sys.Stdio.eprintln("HostScope could not open a desktop window.")
+        return 1
+    }
+    let previous = sample(empty_sample())?
+    let old_io = counters()
+    if mode == "--snapshot" { std.sys.Clock.sleep(std.time.millis(220)) }
+    let last: u64 = 0
+    let started = Native.now()
+    let smoke_counter: u64 = 0
+    while true {
+        let gui = if mode == "--snapshot" { 2 } else { Native.pump() }
+        if gui <= 0 { return if gui == 0 { 0 } else { 1 } }
+        let now = Native.now()
+        let interval = if mode == "--ui-smoke" { 1000 } else { Native.interval() }
+        if gui == 2 && (last == 0 || (interval > 0 && delta(now, last) >= interval)) {
+            let current = sample(previous)?
+            let io = counters()
+            let state = dashboard(current, previous, io, old_io)
+            let json = std.json.encode(state)
+            if mode == "--snapshot" {
+                std.sys.Stdio.write_out("$json\n")?
+                return 0
+            }
+            Native.tray_reading(state.cpu, state.memory * 100 / std.num.max(1, state.memory_total))
+            Native.publish(json)
+            last = now
+            previous = move current
+            old_io = move io
+            smoke_counter += 1
+        }
+        if mode == "--ui-smoke" {
+            if smoke_counter >= 2 {
+                let status = Native.smoke()
+                if status == 1 {
+                    std.sys.Stdio.write_out("HostScope desktop smoke test passed: live telemetry, filters, inventories and controls.\n")?
+                    return 0
+                }
+                if status < 0 { return 1 }
+            }
+            if delta(now, started) >= 92000 {
+                std.sys.Stdio.eprintln("HostScope desktop smoke test timed out.")
+                return 1
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(25))
+    }
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process } {
+    let args = std.os.args()
+    let mode = args.get_view(0) ?? ""
+    let usage = "Usage: hostscope [--processes | --cleaner | --storage | --snapshot | --ui-smoke | --version]"
+    if args.len() == 1 && (mode == "--version" || mode == "--help") {
+        let output = if mode == "--version" { "HostScope 0.3.0" } else { usage.clone() }
+        std.sys.Stdio.write_out("$output\n") ?? return 1
+        return 0
+    }
+    if args.len() > 1 || (mode != "" && mode != "--snapshot" && mode != "--ui-smoke" && mode != "--worker" &&
+        mode != "--processes" && mode != "--cleaner" && mode != "--storage") {
+        std.sys.Stdio.eprintln(usage)
+        return 2
+    }
+    provide { Native } {
+        try { run(mode)? } catch {
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("HostScope: $path ($kind)"); 1 },
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("HostScope: invalid text in system counters"); 1 },
+        }
+    }
+}

@@ -1,0 +1,28 @@
+namespace hostscope
+
+test "process stat uses the final closing parenthesis and samples the correct fields" {
+    let raw = "42 (name ) with (parentheses)) R 1 2 3 4 5 6 7 8 9 10 23 31 0 0 20 0 2 0 99 2048 17"
+    let .Some(p) = process(42, raw, 4) else { assert false; return }
+    assert p.name == "name ) with (parentheses)"
+    assert p.state == "R"
+    assert p.time.ticks == 54
+    assert p.time.started == 99
+    assert p.rss == 68
+}
+
+test "process names cannot inject terminal controls" {
+    assert safe_name("sample\x1b[2J\n") == "sample?[2J?"
+    assert process(42, "42 (truncated) R 1", 4).is_none()
+}
+
+test "CPU utilization excludes idle and iowait and does not double count guest time" {
+    let old = cpus("cpu 10 0 5 60 10 0 0 0 2 0\n")
+    let new = cpus("cpu 20 0 15 70 20 0 0 0 10 0\n")
+    assert cpu_use(new.lookup("cpu") ?? Cpu {}, old.lookup("cpu") ?? Cpu {}) == 50
+}
+
+test "memory usage uses available pages and handles disabled swap" {
+    let stats = memory("MemTotal: 10000 kB\nMemAvailable: 6500 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n")
+    assert stats.used == 3500
+    assert stats.swap_used == 0
+}

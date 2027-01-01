@@ -1,0 +1,19 @@
+name: Feature request
+description: Explain what you need to do on your Linux desktop.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: Which task is hard today?
+      description: Describe the problem and your current workaround.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What would a useful result look like?
+      description: Include any relevant Linux distributions, tools or safety concerns.
+    validations:
+      required: true

@@ -1,0 +1,150 @@
+namespace hostscope
+
+priv fn desktop_value(content: str, key: str) -> str {
+    let inside = false
+    let prefix = "$key="
+    for raw in content.lines() {
+        let line = raw.trim()
+        if line.starts_with("[") { inside = line == "[Desktop Entry]" }
+        if inside && line.starts_with(prefix) { return line[prefix.len()..].trim().clone() }
+    }
+    ""
+}
+
+priv fn startup_entry(content: str, desktop_file: str, scope: str) -> Option<Entry> {
+    let found = for line in content.lines() {
+        if line.trim() == "[Desktop Entry]" { break true }
+    } else { false }
+    if !found { return .None }
+    let name = desktop_value(content, "Name")
+    let hidden = desktop_value(content, "Hidden") == "true" ||
+        desktop_value(content, "X-GNOME-Autostart-enabled") == "false"
+    let only = desktop_value(content, "OnlyShowIn")
+    let except = desktop_value(content, "NotShowIn")
+    let condition = if !only.is_empty() { "Only on ${only.replace(";", " ")}" }
+        else if !except.is_empty() { "Except on ${except.replace(";", " ")}" } else { "" }
+    .Some(Entry {
+        id: desktop_file.clone(), name: if name.is_empty() { desktop_file.clone() } else { name },
+        primary: if hidden { "Disabled" } else { "Configured" }, secondary: scope.clone(), detail: condition,
+    })
+}
+
+priv struct Launcher { row: Entry, path: str }
+
+priv fn load_desktops(dir: str, scope: str, apps: bool, mut entries: Map<str, Launcher>) needs { std.sys.Fs } {
+    let list = std.sys.Fs.list(dir) ?? return
+    for item in list {
+        if !item.name.ends_with(".desktop") || !simple_name(item.name, "._-+@ ") { continue }
+        let path = std.path.join(dir, item.name)
+        let actual = if apps { std.sys.Fs.resolve(path) ?? continue } else { path.clone() }
+        let info = std.sys.Fs.stat(actual) ?? continue
+        if info.kind != .File || info.len > 1048576 { continue }
+        let content = std.sys.Fs.read_text(actual) ?? continue
+        let .Some(row) = startup_entry(content, item.name, scope) else { continue }
+        if apps {
+            if desktop_value(content, "Type") != "Application" || desktop_value(content, "Exec").is_empty() ||
+                desktop_value(content, "NoDisplay") == "true" || row.primary == "Disabled" { continue }
+            row.primary = "Installed"
+            row.detail = bounded(desktop_value(content, "Comment"), 140)
+        } else if scope == "User" && entries.contains(item.name) {
+            row.state = "Override"
+        }
+        entries.insert(item.name.clone(), Launcher { row, path: actual })
+    }
+}
+
+priv fn launchers(apps: bool) -> Map<str, Launcher> needs { std.sys.Fs, std.sys.Env } {
+    let entries = Map.new()
+    let roots = if apps { std.sys.Env.var("XDG_DATA_DIRS") ?? "/usr/local/share:/usr/share" }
+        else { std.sys.Env.var("XDG_CONFIG_DIRS") ?? "/etc/xdg" }
+    let dirs = roots.split(":")
+    let sub = if apps { "applications" } else { "autostart" }
+    for i in 0..dirs.len() {
+        let dir = dirs[dirs.len() - i - 1]
+        if dir.starts_with("/") { load_desktops(std.path.join(dir, sub), "System", apps, mut entries) }
+    }
+    let user_dir = if apps { xdg("XDG_DATA_HOME", ".local/share") } else { xdg("XDG_CONFIG_HOME", ".config") }
+    if !user_dir.is_empty() { load_desktops(std.path.join(user_dir, sub), "User", apps, mut entries) }
+    entries
+}
+
+priv fn startup_list(apps: bool) -> Inventory needs { std.sys.Fs, std.sys.Env } {
+    let result = Inventory { kind: if apps { "apps" } else { "startup" } }
+    let entries = launchers(apps)
+    let configured = if apps { launchers(false) } else { Map.new() }
+    for key in entries.keys_view() {
+        if configured.contains(key) { continue }
+        let entry = entries.get_view(key) ?? continue
+        result.rows.push(entry.row.clone())
+    }
+    result.rows.sort_by { a, b => a.name.cmp(b.name) }
+    result
+}
+
+priv fn set_startup(content: str, enabled: bool) -> str {
+    let result: Vec<str> = []
+    let inside = false
+    for line in content.lines() {
+        let value = line.trim()
+        if value.starts_with("[") {
+            inside = value == "[Desktop Entry]"
+            if inside {
+                result.push("[Desktop Entry]")
+                result.push(if enabled { "Hidden=false" } else { "Hidden=true" })
+                result.push(if enabled { "X-GNOME-Autostart-enabled=true" } else { "X-GNOME-Autostart-enabled=false" })
+                continue
+            }
+        }
+        if inside && (value.starts_with("Hidden=") || value.starts_with("X-GNOME-Autostart-enabled=")) { continue }
+        result.push(line.clone())
+    }
+    "${std.text.join(result, "\n")}\n"
+}
+
+priv fn startup_change(req: Request, approval: str) -> Inventory needs { Native, std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let add = req.action == "Add"
+    let dir = xdg("XDG_CONFIG_HOME", ".config")
+    if dir.is_empty() || Native.safe_dir(dir) != 1 { return failure("A private, local configuration directory is required.") }
+    let dest_dir = std.path.join(dir, "autostart")
+    if (std.sys.Fs.exists(dest_dir) ?? false) && Native.safe_dir(dest_dir) != 1 {
+        return failure("The autostart folder must belong to you and cannot be a link.")
+    }
+    let choices = launchers(add)
+    let source = choices.get_cloned(req.target) ?? return changed()
+    let target = std.path.join(dest_dir, source.row.id)
+    let personal = !add && source.row.secondary == "User"
+    let existing = std.sys.Fs.exists(target) ?? return changed()
+    if personal != existing || (add && launchers(false).contains(req.target)) { return changed() }
+    let text = std.sys.Fs.read_text(source.path) ?? return changed()
+    let exec = desktop_value(text, "Exec")
+    let reset = req.action == "Remove" || (req.action == "Enable" && exec.is_empty() && source.row.state == "Override")
+    let enable = add || req.action == "Enable"
+    if (reset && !personal) || (!enable && !reset && req.action != "Disable") ||
+        (!reset && enable && exec.is_empty()) || exec.len() > 4096 {
+        return failure("This entry cannot be changed safely. Check its desktop file.")
+    }
+    let identity = file_key(source.path) ?? return changed()
+    let details = if reset {
+        let effect = if source.row.state == "Override" { "The system entry will apply again." } else { "The application will stay installed." }
+        "Move your startup entry to Trash?\n$target\n\n$effect"
+    } else if enable {
+        "This command will run at future logins under your account. Only allow an application you trust.\n\n$exec\n\n$target"
+    } else {
+        "Stops automatic launch at future logins for your account only. No running app will be stopped.\n\n$target"
+    }
+    let plan = Inventory { kind: "review", title: "${req.action} ${source.row.name}?",
+        detail: details, confirm: req.action.clone(), check: identity }
+    if !approved(plan, approval) { return plan }
+    if reset { return execute("/usr/bin/gio", ["trash", "--", target], "Startup entry moved to Trash.") }
+    // A system override must not modify the original desktop file.
+    let content = if !enable && !personal {
+        "[Desktop Entry]\nType=Application\nName=${source.row.name}\nHidden=true\n"
+    } else if add {
+        let terminal = if desktop_value(text, "Terminal") == "true" { "true" } else { "false" }
+        "[Desktop Entry]\nType=Application\nName=${source.row.name}\nExec=$exec\nTerminal=$terminal\n"
+    } else { set_startup(text, enable) }
+    if Native.install_entry(target, content, if personal { 1 } else { 0 }) != 0 {
+        return failure("Could not save this startup entry. Refresh and check the autostart folder.")
+    }
+    done("Startup setting saved for your next login.")
+}

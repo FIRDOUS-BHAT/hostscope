@@ -1,0 +1,112 @@
+namespace hostscope
+
+// Keep userinfo, signed URLs and local media paths out of the web view.
+// Source changes are available only for identified third-party Repolib entries.
+priv fn public_source(uri: str) -> str {
+    if uri.contains("@") || uri.contains("?") || uri.contains("#") || !clean_label(uri) ||
+        (!uri.starts_with("https://") && !uri.starts_with("http://")) { return "Private or local source" }
+    bounded(uri, 240)
+}
+
+priv fn source_field(text: str, key: str) -> str {
+    let prefix = "$key:"
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.starts_with(prefix) { return line[prefix.len()..].trim().clone() }
+    }
+    ""
+}
+
+priv fn source_blocks(text: str, managed: bool, filename: str, mut rows: Vec<Entry>) {
+    for section in text.split("\n\n") {
+        let uri = source_field(section, "URIs")
+        if uri.is_empty() { continue }
+        let id = filename.clone()
+        if managed {
+            for raw in section.lines() {
+                let line = raw.trim()
+                if line.ends_with(":") && !line.contains(" ") && line.len() > 1 {
+                    id = line[..(line.len() - 1)].clone()
+                    break
+                }
+            }
+        }
+        let label = source_field(section, "Name")
+        let name = if label.is_empty() { id.clone() } else { label.clone() }
+        let suites = source_field(section, "Suites")
+        let components = source_field(section, "Components")
+        let state = source_field(section, "Enabled")
+        let disabled = state == "no" || state == "false" || state == "0"
+        let address = public_source(uri)
+        let locked = !managed || !simple_name(id, "._-") || id == "system" || id.starts_with("pop-os-") ||
+            id == "ubuntu" || id == "debian" || uri != address || uri.contains(" ")
+        rows.push(Entry { id, name, primary: if disabled { "Disabled" } else { "Enabled" },
+            secondary: address, state: suites, detail: components, locked })
+    }
+}
+
+priv fn legacy_sources(text: str, filename: str, mut rows: Vec<Entry>) {
+    for line in text.lines() {
+        let raw = line.trim()
+        let off = raw.starts_with("#")
+        let entry = if off { raw[1..].trim().clone() } else { raw.clone() }
+        let parts = fields(entry)
+        if parts.len() < 3 || (parts[0] != "deb" && parts[0] != "deb-src") { continue }
+        let i: u64 = 1
+        if parts[1].starts_with("[") {
+            while i < parts.len() && !parts[i].ends_with("]") { i += 1 }
+            i += 1
+        }
+        if i + 1 >= parts.len() { continue }
+        rows.push(Entry { name: filename.clone(), id: filename.clone(), secondary: public_source(parts[i]),
+            primary: if off { "Disabled" } else { "Enabled" }, state: parts[i + 1].clone(),
+            detail: parts[0].clone(), locked: true })
+    }
+}
+
+priv fn sources() -> Inventory needs { std.sys.Fs, std.sys.Process } {
+    let result = Inventory { kind: "sources" }
+    let repo = "/usr/bin/apt-manage"
+    if command(repo, ["list", "-a"], 7) is .Some(data) {
+        source_blocks(data, true, "", mut result.rows)
+        if data.contains("formatting errors") { result.notice = "Some files could not be parsed by Repolib." }
+    }
+    if result.rows.is_empty() {
+        let dir = "/etc/apt/sources.list.d"
+        let files = std.sys.Fs.list(dir) ?? []
+        for file in files {
+            if file.kind != .File || (!file.name.ends_with(".sources") && !file.name.ends_with(".list")) { continue }
+            let data = std.sys.Fs.read_text(std.path.join(dir, file.name)) ?? continue
+            if file.name.ends_with(".list") { legacy_sources(data, file.name, mut result.rows) }
+            else { source_blocks(data, false, file.name, mut result.rows) }
+        }
+        result.notice = "Read-only APT inventory. Use the desktop source manager for changes."
+    }
+    legacy_sources(std.sys.Fs.read_text("/etc/apt/sources.list") ?? "", "sources.list", mut result.rows)
+    result.rows.sort_by { a, b => a.name.cmp(b.name) }
+    result
+}
+
+priv fn source_change(req: Request, approval: str) -> Inventory needs { std.sys.Fs, std.sys.Process } {
+    if req.action != "Enable" && req.action != "Disable" { return failure("Choose Enable or Disable.") }
+    let enable = req.action == "Enable"
+    let expected = if enable { "Enabled" } else { "Disabled" }
+    for row in sources().rows {
+        if row.id != req.target || row.locked || row.primary == expected { continue }
+        let warning = if enable { "This source can supply software and updates. Enable only a repository you trust." }
+            else { "Packages installed from this source may stop receiving updates." }
+        let identity = "${row.id} · ${row.primary}\n${row.secondary}\n${row.state} ${row.detail}"
+        let plan = Inventory { kind: "review", title: "${req.action} ${row.name}?",
+            detail: "$identity\n\n$warning\nThis affects the entire computer. Repolib may ask for authorization.",
+            confirm: req.action.clone(), check: identity }
+        if !approved(plan, approval) { return plan }
+        let flag = if enable { "--enable" } else { "--disable" }
+        let result = execute("/usr/bin/apt-manage", ["modify", flag, row.id.clone()], "Source updated.")
+        if result.kind == "error" { return result }
+        for after in sources().rows {
+            if after.id == req.target && after.primary == expected { return result }
+        }
+        return failure("Repolib did not confirm the new state. Refresh and check your software sources.")
+    }
+    failure("This repository is protected, unavailable, or already in the requested state.")
+}

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HostScope</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;width:1280px;height:640px;overflow:hidden;position:relative;background:#0b1018;
+    color:#f3f6fb;font:18px 'Noto Sans','DejaVu Sans',sans-serif}
+  body::before{content:"";position:absolute;inset:0;
+    background:radial-gradient(ellipse at 75% 5%,#154243 0%,transparent 55%),
+    radial-gradient(ellipse at 92% 100%,#243653,transparent 58%)}
+  main{position:relative;width:570px;height:640px;display:flex;flex-direction:column;justify-content:center;padding:0 0 0 62px}
+  .row{font-weight:720;font-size:30px;letter-spacing:-1.1px;display:flex;align-items:center;gap:12px}
+  .row img{width:56px;height:56px;margin-left:-3px}
+  h1{line-height:1.12;letter-spacing:-3.2px;font-size:61px;margin:44px 0 24px;font-weight:750}
+  h1 span{color:#60e8c4}
+  p{color:#bccadb;font-size:23px;line-height:1.5;letter-spacing:-.2px;margin:0}
+  .footer{display:flex;align-items:center;gap:15px;font-size:17px;font-weight:560;color:#b4c4d7;margin-top:53px}
+  .footer b{background:#153532;color:#69eac8;font-weight:600;border-radius:8px;padding:7px 12px}
+  .screen{position:absolute;left:532px;top:88px;width:698px;border-radius:20px;
+    border:1px solid #415567;box-shadow:0 32px 64px #0008;overflow:hidden;background:#0e131c}
+  .screen img{display:block;width:100%}
+</style>
+</head>
+<body>
+<main>
+  <div class="row"><img src="../hostscope.svg" alt="">HostScope</div>
+  <h1>Your Linux<br>desktop,<br><span>in one view.</span></h1>
+  <p>Track resources, inspect processes<br>and find what fills your disk.</p>
+  <div class="footer"><b>Open source</b> Built with Blood · MIT</div>
+</main>
+<div class="screen"><img src="../docs/overview.png" alt="HostScope desktop"></div>
+</body>
+</html>

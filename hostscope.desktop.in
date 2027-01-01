@@ -1,0 +1,24 @@
+[Desktop Entry]
+Type=Application
+Name=HostScope
+GenericName=System Monitor
+Comment=Monitor resources and manage processes, startup apps, storage and software
+Exec=@EXEC@
+Icon=hostscope
+Terminal=false
+Categories=System;Monitor;
+Keywords=CPU;Memory;Storage;Disk;Processes;Cleaner;Startup;Services;Health;Linux;
+StartupWMClass=hostscope
+Actions=Processes;Cleaner;Storage;
+
+[Desktop Action Processes]
+Name=Inspect Processes
+Exec=@EXEC@ --processes
+
+[Desktop Action Cleaner]
+Name=Review Cleanup
+Exec=@EXEC@ --cleaner
+
+[Desktop Action Storage]
+Name=Analyze Storage
+Exec=@EXEC@ --storage

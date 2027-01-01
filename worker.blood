@@ -1,0 +1,176 @@
+namespace hostscope
+
+// A worker receives one JSON request. Only the native confirmation dialog
+// can append a second line containing the exact plan that the person saw.
+// Every action recreates its plan before accepting that approval.
+@derive(std.Json)
+priv struct Request {
+    op: str
+    target: str = ""
+    scope: str = ""
+    action: str = ""
+    stamp: str = ""
+    items: Vec<str> = []
+}
+
+@derive(std.Json)
+priv struct Entry {
+    name: str
+    primary: str = ""
+    secondary: str = ""
+    id: str = ""
+    detail: str = ""
+    state: str = ""
+    bytes: u64 = 0
+    total: u64 = 0
+    free: u64 = 0
+    locked: bool = false
+}
+
+@derive(std.Json)
+priv struct Inventory {
+    kind: str
+    rows: Vec<Entry> = []
+    notice: str = ""
+    title: str = ""
+    detail: str = ""
+    confirm: str = ""
+    check: str = ""
+}
+
+priv fn failure(reason: str) -> Inventory {
+    Inventory { kind: "error", notice: reason.clone() }
+}
+
+priv fn done(message: str) -> Inventory {
+    Inventory { kind: "done", notice: message.clone() }
+}
+
+priv fn approved(plan: Inventory, approval: str) -> bool {
+    plan.kind == "review" && !approval.is_empty() && std.json.encode(plan) == approval
+}
+
+priv fn changed() -> Inventory {
+    failure("The target changed after review. Refresh the list and review it again.")
+}
+
+priv fn bounded(value: str, limit: u64) -> str {
+    if value.len() <= limit { return value.clone() }
+    let end = limit
+    while end > 0 && value.byte(end) >= 128 && value.byte(end) < 192 { end -= 1 }
+    "${value[..end]}…"
+}
+
+priv fn simple_name(name: str, extra: str) -> bool {
+    if name.is_empty() || name.len() > 255 || name.starts_with("-") || name == "." || name == ".." { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) { continue }
+        if c >= 128 || !extra.contains(name[i..(i + 1)]) { return false }
+    }
+    true
+}
+
+priv fn command(program: str, move args: Vec<str>, seconds: u64) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = move args
+    cmd.timeout_ns = seconds * 1000000000
+    let result = std.sys.run_bytes(cmd, 4194304) ?? return .None
+    if result.truncated || result.timed_out || result.status != (.Code { code: 0 }) { return .None }
+    .Some(std.text.from_utf8(result.stdout) ?? return .None)
+}
+
+// Never pass a command string through a shell. Let package managers finish
+// their transactions even if authentication or a package script takes time.
+priv fn execute(program: str, move args: Vec<str>, message: str) -> Inventory needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = move args
+    let result = std.sys.run_bytes(cmd, 1048576) ?? return failure("Could not start the system tool. Check that it is installed.")
+    if result.status != (.Code { code: 0 }) {
+        let reason = std.text.from_utf8(result.stderr) ?? ""
+        if reason.trim().is_empty() { return failure("The system tool did not complete the action. Refresh to check its state.") }
+        return failure(bounded(reason.trim(), 600))
+    }
+    done(message)
+}
+
+priv fn process_action(req: Request, approval: str) -> Inventory needs { Native, std.sys.Fs } {
+    let pid = number(req.target)
+    let start = number(req.stamp)
+    if pid < 2 || pid > 4194304 || start == 0 || Native.uid() == 0 || Native.owner(pid) != Native.uid() {
+        return failure("Select a running process owned by your account.")
+    }
+    let raw = std.sys.Fs.read_text("/proc/$pid/stat") ?? return changed()
+    let .Some(p) = process(pid, raw, Native.page_kib()) else { return changed() }
+    if start != p.time.started || p.state == "Z" { return changed() }
+    if p.name == "hostscope" || p.name == "systemd" || p.name == "cosmic-comp" || p.name == "gnome-shell" ||
+        p.name == "Xorg" || p.name == "kwin_wayland" || p.name == "dbus-daemon" || p.name == "dbus-broker" {
+        return failure("HostScope protects this desktop component.")
+    }
+    let op: i32 = match req.action {
+        "End" => 1, "Force quit" => 2, "Pause" => 3, "Resume" => 4, _ => 0,
+    }
+    if op == 0 { return failure("Unsupported process action.") }
+    let warning = match op {
+        1 => "Requests a graceful exit (SIGTERM). Unsaved work may be lost.",
+        2 => "Stops it immediately (SIGKILL). Unsaved work will be lost.",
+        3 => "Suspends the process (SIGSTOP). Related apps may stop responding until you resume it.",
+        _ => "Continues a stopped process (SIGCONT).",
+    }
+    let plan = Inventory { kind: "review", title: "${req.action} ${p.name}?",
+        detail: "PID $pid · your account\n\n$warning", confirm: req.action.clone(), check: "$pid:$start" }
+    if !approved(plan, approval) { return plan }
+    if Native.signal_process(pid, start, op) != 0 {
+        return failure("The target exited, changed, or permission was denied. No further signal was sent.")
+    }
+    done("Signal sent to ${p.name} (PID $pid).")
+}
+
+priv fn dispatch(req: Request, approval: str) -> Inventory needs { Native, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
+    match req.op {
+        "services" => services(),
+        "service" => unit_action(req, approval),
+        "journal" => journal(req),
+        "startup" => startup_list(false),
+        "apps" => startup_list(true),
+        "startup-change" => startup_change(req, approval),
+        "cache" => clean_scan(req.scope),
+        "cleanup" => cleanup(req, approval),
+        "maintenance" => maintenance(),
+        "system-cleanup" => system_cleanup(req, approval),
+        "analyze" => analyze(req.target, true),
+        "browse" => analyze(req.target, false),
+        "volumes" => volumes(),
+        "finder" => find_files(req),
+        "boot" => boot(req),
+        "hardware" => host_info(),
+        "packages" => packages(req.scope),
+        "uninstall" => uninstall(req, approval),
+        "updates" => updates(),
+        "sources" => sources(),
+        "source-change" => source_change(req, approval),
+        "process" => process_action(req, approval),
+        _ => failure("Unsupported request."),
+    }
+}
+
+priv fn handle(text: str) -> Inventory needs { Native, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
+    let lines = text.lines()
+    if lines.is_empty() || lines.len() > 2 { return failure("Invalid worker request.") }
+    let req = std.json.decode<Request>(lines[0]) ?? return failure("Invalid worker fields.")
+    let approval = lines.get_view(1) ?? ""
+    let reply = dispatch(req, approval)
+    if !approval.is_empty() && reply.kind == "review" { return changed() }
+    reply
+}
+
+priv fn worker() -> u8 needs { Native, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let input = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut input)? > 0 {
+        if input.len() > 262144 { return 2 }
+    }
+    let payload = input.to_str()?
+    let output = std.json.encode(handle(payload))
+    std.sys.Stdio.write_out("$output\n")?
+    0
+}
