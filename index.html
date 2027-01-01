@@ -1,0 +1,2265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+
+<title>HostScope — Linux desktop monitor built with Blood</title>
+<meta name="description" content="Explore CPU history, process trees, disk usage and system services in a free, open-source Linux desktop app. Try the interactive sample with no installation.">
+<meta name="theme-color" content="#0b1018">
+<link rel="canonical" href="https://firdous-bhat.github.io/hostscope/">
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<meta property="og:type" content="website">
+<meta property="og:title" content="HostScope — Linux desktop monitor built with Blood">
+<meta property="og:description" content="Explore CPU history, process trees, disk usage and system services in a free, open-source Linux desktop app. Try the interactive sample with no installation.">
+<meta property="og:url" content="https://firdous-bhat.github.io/hostscope/">
+<meta property="og:image" content="https://firdous-bhat.github.io/hostscope/cover.png">
+<meta property="og:image:alt" content="HostScope showing CPU, RAM and disk use on a sample Linux desktop">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+
+<style>
+:root {
+  color-scheme:dark;
+  --bg:#0e131c;--rail:#0b1018;--panel:#161e2c;--well:#101722;--hover:#202c3d;
+  --edge:#273344;--grid:#2c3a4c;--track:#2a3749;--ink:#eef3fa;--muted:#b3c0d0;--sub:#96a7bc;
+  --mint:#55dfbd;--purple:#b09bff;--blue:#79b6ff;--gold:#f8ba69;--rose:#ff8893;
+  --mint-bg:#15322f;--mint-hover:#1a413b;--red-bg:#3e242f;--yellow-bg:#342a1e;
+  --overlay:rgba(1,6,13,.68);--shadow:0 12px 48px #03081266;
+  --pad:clamp(18px,2.6vw,40px);--space:16px;--radius:15px;
+}
+:root[data-theme=light] {
+  color-scheme:light;
+  --bg:#f3f6fa;--rail:#fafcfe;--panel:#ffffff;--well:#f4f7fb;--hover:#e9eff7;
+  --edge:#d9e1ec;--grid:#d8e3ed;--track:#e3eaf2;--ink:#16243b;--muted:#46586f;--sub:#596c83;
+  --mint:#087c68;--purple:#7554cb;--blue:#1d65b4;--gold:#a45c04;--rose:#bb3749;
+  --mint-bg:#dbf5ed;--mint-hover:#bcecdf;--red-bg:#ffedef;--yellow-bg:#fff5dc;
+  --overlay:rgba(9,25,45,.36);--shadow:0 16px 58px #1b2a401e;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);display:grid;grid-template-columns:202px minmax(0,1fr);overflow:hidden;
+  font:14px/1.46 "Inter","Noto Sans","DejaVu Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+::selection{color:var(--ink);background:var(--mint-hover)}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{border:2px solid transparent;background:var(--track);background-clip:padding-box;border-radius:10px}
+::-webkit-scrollbar-thumb:hover{background:var(--sub)}
+button,input,select{color:inherit;font:inherit;line-height:1.3}
+button{border:0;margin:0;padding:0;background:transparent;cursor:pointer;user-select:none}
+button,select{transition:background .14s,border-color .14s,color .14s}
+:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+button:disabled{opacity:.48;cursor:default}
+input::placeholder{color:var(--sub)}
+svg{display:block;flex:none}
+h1,h2,h3,p{margin:0}
+h1{font-size:28px;font-weight:730;letter-spacing:-.9px;line-height:1.22}
+h2{font-size:17px;letter-spacing:-.36px;line-height:1.4;font-weight:670}
+h3{display:flex;gap:8px;align-items:center;font-size:14px;line-height:1.4;font-weight:650}
+h3 svg{color:var(--muted)}
+strong,b{font-weight:630}
+small,.muted,.help{color:var(--sub)}
+small{font-size:12px;display:block;font-weight:400;line-height:1.45}
+small:empty{display:none}
+.help{line-height:1.55;font-size:13px;margin-top:12px;overflow-wrap:anywhere}
+.help:first-child{margin-top:0}
+.mint{color:var(--mint)}.gold{color:var(--gold)}.rose{color:var(--rose)}.purple{color:var(--purple)}.blue{color:var(--blue)}
+kbd{border:1px solid var(--edge);border-radius:4px;background:var(--well);color:var(--sub);font:11px/1.4 inherit;font-family:inherit;font-size:11px;padding:1px 5px;white-space:nowrap}
+#rail{display:flex;flex-direction:column;min-height:0;background:var(--rail);border-right:1px solid var(--edge);padding:0 13px;user-select:none}
+.brand{display:flex;align-items:center;gap:10px;padding:0 9px;min-height:82px}
+.brand strong{font-weight:740;font-size:21px;letter-spacing:-.75px}
+[data-theme=light] .brand rect{fill:#55dfbd}
+nav{flex:1;overflow-y:auto;padding:0 3px 8px}
+nav::-webkit-scrollbar{width:4px}
+.nav-group+.nav-group{margin-top:20px}
+.group-label{display:block;color:var(--sub);font-size:10px;text-transform:uppercase;font-weight:650;letter-spacing:1.65px;padding:4px 12px 8px}
+.nav{width:100%;height:39px;margin-bottom:3px;border-radius:9px;display:flex;align-items:center;gap:12px;text-align:left;padding:0 12px;
+  color:var(--muted);font-size:13px;font-weight:500;letter-spacing:-.08px;white-space:nowrap}
+.nav svg{color:var(--sub)}
+.nav:hover{color:var(--ink);background:var(--hover)}
+.nav[aria-current=page]{background:var(--mint-bg);color:var(--mint);font-weight:650}
+.nav[aria-current=page] svg{color:var(--mint)}
+.rail-bottom{padding:12px 3px;margin:0 0 4px;border-top:1px solid var(--edge)}
+#workspace{display:flex;flex-direction:column;min-height:0;min-width:0}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 auto;width:100%;max-width:1740px;padding:23px var(--pad) 20px}
+.page-title{min-width:0}
+#subtitle{color:var(--sub);font-size:12px;line-height:1.45;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin-top:5px}
+main{overflow:auto;min-width:0;min-height:0;flex:1;outline:none}
+#view{width:100%;max-width:1740px;margin:0 auto;padding:0 var(--pad) 28px}
+.tools,.toolbar,.meta-row,.panel-title,.dialog-actions,.dialog-top,.pref-row{display:flex;align-items:center;gap:9px}
+.tools{flex-wrap:wrap}
+#global-tools{flex-wrap:nowrap}
+.toolbar,.meta-row,.panel-title,.dialog-top,.pref-row{justify-content:space-between}
+.toolbar{margin-bottom:16px;flex-wrap:wrap;gap:12px}
+.toolbar>.muted,.panel-title>.muted,.meta-row{font-size:12px}
+.panel-title{min-height:26px;margin-bottom:16px;flex-wrap:wrap}
+.grow{flex:1}
+.btn,.search,select{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:35px;padding:7px 12px;
+  background:var(--panel);border:1px solid var(--edge);border-radius:8px;font-size:13px;font-weight:550;white-space:nowrap}
+.btn:not(:disabled):hover,select:hover{background:var(--hover);border-color:var(--sub)}
+.btn svg{flex-shrink:0}
+.btn:focus-visible{outline-offset:1px}
+.btn.small{font-size:12px;min-height:29px;padding:5px 10px;gap:5px}
+.btn.plain{border-color:transparent;background:transparent;color:var(--muted);padding:5px 7px;min-height:29px}
+.btn.plain:hover:not(:disabled){border-color:transparent;color:var(--ink);background:var(--hover)}
+.btn.primary{background:#59dfbb;border-color:#59dfbb;color:#08291f;font-weight:660}
+.btn.primary:not(:disabled):hover{background:#85f4d3;border-color:#85f4d3}
+.btn.danger,.btn.danger-outline:hover:not(:disabled){background:var(--red-bg);color:var(--rose);border-color:var(--rose)}
+.btn.danger:hover:not(:disabled){background:#ffa2ad;color:#501823;border-color:#ffa2ad}
+.btn.danger-outline{color:var(--muted);background:transparent}
+.btn.live-btn{color:var(--mint);gap:7px;background:var(--mint-bg);border-color:transparent}
+.btn.live-btn:not(:disabled):hover{background:var(--mint-hover);border-color:transparent}
+.btn.live-btn span{font-size:12px;font-weight:450}
+.live-btn.paused{color:var(--gold);background:var(--yellow-bg)}
+.dot,.state-light{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.live-btn .dot{box-shadow:0 0 0 3px #52e2bc12}
+.bell-btn{position:relative;padding:7px 9px}
+#alarm-dot{position:absolute;right:5px;top:4px;width:7px;height:7px;background:var(--rose);border-radius:50%;box-shadow:0 0 0 2px var(--panel)}
+.search-btn{color:var(--muted);padding:6px 9px}
+select{cursor:pointer;padding:6px 10px;max-width:215px;min-width:0;text-overflow:ellipsis}
+option{background:var(--panel);color:var(--ink)}
+.search{color:var(--sub);gap:9px;justify-content:flex-start;min-width:170px;font-weight:450;flex:1;max-width:430px}
+.search input{border:none;outline:none;color:var(--ink);background:none;min-width:0;width:100%;flex:1;padding:0}
+.search:focus-within{border-color:var(--mint)}
+.segment{display:inline-flex;padding:3px;border-radius:9px;gap:3px;background:var(--well);border:1px solid var(--edge)}
+.segment button,.chart-tabs button{color:var(--sub);padding:6px 11px;font-size:12px;font-weight:550;white-space:nowrap;border-radius:6px}
+.segment button:hover,.chart-tabs button:hover{color:var(--ink)}
+.segment button[aria-pressed=true]{background:var(--hover);color:var(--ink);box-shadow:0 1px 2px #0001}
+.chart-tabs{display:flex;align-items:center;gap:20px}
+.chart-tabs button{border-radius:0;padding:0 0 7px;border-bottom:2px solid transparent}
+.chart-tabs button[aria-pressed=true]{color:var(--mint);border-color:currentColor}
+.text-link,.column-sort,.file{display:inline-flex;align-items:center;gap:5px}
+.text-link{font-size:12px;font-weight:570;color:var(--mint);white-space:nowrap}
+.text-link:hover{text-decoration:underline}
+.panel{min-width:0;padding:19px 21px;background:var(--panel);border:1px solid var(--edge);border-radius:var(--radius)}
+.dashboard,.two,.gauges,.volumes{display:grid;gap:var(--space)}
+.dashboard{grid-template-columns:minmax(0,1.87fr) minmax(280px,1fr)}
+.gauges,.wide{grid-column:1/-1}
+.gauges{grid-template-columns:repeat(4,minmax(0,1fr))}
+.gauge{display:flex;flex-direction:column;align-items:stretch;text-align:left;position:relative;padding:17px 18px 15px;line-height:1.25}
+.gauge:hover{border-color:currentColor}
+.gauge-top,.gauge-body{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.gauge-top{color:var(--muted);font-size:13px;font-weight:580}
+.gauge-top svg{opacity:0}
+.gauge:hover .gauge-top svg{opacity:1}
+.gauge-body{margin:1px 0 4px}
+.gauge-body b{color:var(--ink);font-weight:670;letter-spacing:-1.4px;font-size:clamp(30px,2.85vw,41px)}
+.gauge-foot{font-size:12px;color:var(--sub);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.dial{position:relative;display:grid;place-items:center;margin-right:0;margin-top:-3px}
+.dial>svg:last-child{position:absolute}
+.history,.transfer,.big-plot{display:flex;flex-direction:column}
+.history .panel-title{margin-bottom:12px}
+.history .segment button{padding:4px 9px;font-size:11px}
+#overview-plot{margin-top:11px;flex:1;display:flex}
+.plot{width:100%;position:relative;min-width:0;flex:1;display:flex;flex-direction:column;justify-content:space-between}
+.plot canvas{width:100%;height:clamp(150px,20vh,260px);display:block;cursor:crosshair}
+.legend{margin-top:12px;display:flex;align-items:center;gap:12px 22px;flex-wrap:wrap}
+.legend span,.transfer-figures span,.drive strong{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:520}
+.legend b{color:var(--ink);font-size:12px}
+.hoverbox{position:absolute;top:6px;padding:9px 12px;border:1px solid var(--edge);border-radius:9px;box-shadow:var(--shadow);font-size:11px;background:var(--well);z-index:2;pointer-events:none}
+.hoverbox div{display:flex;gap:12px;justify-content:space-between;color:var(--muted)}
+.hoverbox b{display:block;margin-bottom:5px}
+.transfer{justify-content:space-evenly;padding-top:9px;padding-bottom:9px}
+.transfer-group{flex:1;display:flex;flex-direction:column;justify-content:center;padding:12px 0}
+.transfer-group+.transfer-group{border-top:1px solid var(--edge)}
+.transfer-group .panel-title{margin:0 0 10px;flex-wrap:nowrap}
+.spark{width:40%;max-width:158px;flex:none}
+.spark canvas{height:34px;cursor:default}
+.transfer-figures{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.transfer-figures div:last-child{padding-left:12px;border-left:1px solid var(--edge)}
+.transfer-figures span{gap:4px;font-size:12px}
+.transfer-figures strong{display:block;font-size:clamp(15px,1.32vw,22px);white-space:nowrap;letter-spacing:-.33px;margin-top:5px}
+.top-tasks{padding:18px 0 8px;overflow:hidden}
+.top-tasks .panel-title{padding:0 20px;margin-bottom:10px}
+.machine-name{font-size:13px;font-weight:580;margin-bottom:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pair{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:33px;font-size:13px}
+.pair>span{color:var(--sub);display:flex;gap:8px;align-items:center;flex-shrink:0}
+.pair strong{text-align:right;overflow-wrap:anywhere;font-weight:570}
+.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.stack,.preferences{display:flex;flex-direction:column;gap:var(--space);min-width:0}
+.cores{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:15px 20px}
+.cores span{display:flex;justify-content:space-between;font-size:12px;color:var(--sub);margin-bottom:7px}
+.cores strong{color:var(--muted)}
+.meter{border-radius:6px;background:var(--track);overflow:hidden;height:6px}
+.meter i{display:block;height:100%;border-radius:inherit;background:currentColor;transition:width .25s ease}
+.meter+.pair{margin-top:12px}
+.allocation{margin-bottom:12px}
+.big-plot select{min-height:30px;font-size:12px;max-width:50%}
+.big-plot .plot canvas{height:184px}
+#links,.table-wrap{overflow:auto}
+.model{padding:12px 0;color:var(--mint);font-weight:620}
+.sensor,.gpu,.separated{border-top:1px solid var(--edge);padding:12px 0}
+.sensor{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px}
+.sensor b{white-space:nowrap;font-size:15px}
+.gpu:first-of-type{border:0}
+.big-value{font-size:26px;font-weight:670;margin:10px 0}
+.big-value small{display:inline;font-size:14px}
+.volumes{grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));margin:0 0 16px}
+.volume{padding:16px}
+.volume h3,.volume small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.volume .panel-title{margin-bottom:3px}
+.volume .meter{margin:14px 0 9px}
+.volume span{font-size:12px;color:var(--muted)}
+.drive-panel .panel-title{margin-bottom:8px}
+.drive{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:5px 0;font-size:13px;color:var(--sub)}
+.drive strong{color:var(--ink);font-size:13px}
+.drive b{margin-left:4px}
+.storage-tools{margin-top:22px}
+.breadcrumbs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere;max-width:100%}
+.breadcrumbs .text-link{white-space:normal;overflow-wrap:anywhere}
+.bar-cell{width:24%}
+
+/* Inventory tables and local control surfaces. */
+.meta-row{gap:10px;flex-wrap:wrap;margin:12px 0;color:var(--sub)}
+.meta-row:empty{display:none}
+.meta-row strong{color:var(--ink)}
+.table-panel{padding:0;overflow:hidden}
+table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}
+th{background:var(--well);font-size:12px;font-weight:550;color:var(--sub);white-space:nowrap}
+th,td{padding:11px 13px;vertical-align:middle;line-height:1.45}
+td{border-top:1px solid var(--edge);overflow-wrap:anywhere}
+th:first-child,td:first-child{padding-left:20px}
+th:last-child,td:last-child{padding-right:20px}
+td small{margin-top:3px}
+td strong{font-weight:580}
+tbody tr:hover{background:var(--hover)}
+td.number,th.number{text-align:right;white-space:nowrap}
+td.actions{text-align:right;white-space:nowrap;width:1%}
+td.actions button+button{margin-left:4px}
+td.flexible{min-width:150px;max-width:420px}
+.version{max-width:238px}
+.column-sort{font-size:12px;font-weight:570}
+.column-sort:hover,.column-sort.active{color:var(--mint)}
+.mini th{font-size:11px;padding-block:8px}
+.mini td{padding-block:8px;font-size:12px}
+.mini tr:first-child td{border-top:0}
+.mini .task strong{font-size:13px}
+.task{display:inline-flex;align-items:center;gap:9px;text-align:left;vertical-align:middle;max-width:100%;padding:1px 0}
+.task strong{overflow-wrap:anywhere}
+.task:hover{color:var(--mint)}
+.state-light{width:6px;height:6px;background:var(--sub);opacity:.65}
+.running{background:var(--mint);opacity:1}
+.zombie{background:var(--rose);opacity:1}
+.processes td{padding-block:7px}
+.pill{display:inline-flex;gap:6px;align-items:center;background:var(--hover);color:var(--muted);font-size:11px;white-space:nowrap;
+  line-height:1.45;font-weight:570;padding:3px 9px;border-radius:20px}
+.pill.good{color:var(--mint);background:var(--mint-bg)}
+.pill.bad{color:var(--rose);background:var(--red-bg)}
+.pager{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;font-size:12px;color:var(--sub);border-top:1px solid var(--edge)}
+.pager .btn{font-size:12px;min-height:28px}
+.locked{display:inline-flex;justify-content:center;color:var(--sub);align-items:center;width:36px;cursor:help;vertical-align:middle}
+.checkbox{width:36px;text-align:center;padding-right:0}
+input[type=checkbox]{accent-color:var(--mint);width:16px;height:16px;cursor:pointer;margin:0;vertical-align:middle}
+input.switch{appearance:none;position:relative;width:40px;height:22px;border-radius:14px;background:var(--track);flex:none}
+input.switch:before{content:"";position:absolute;background:var(--muted);width:16px;height:16px;top:3px;left:3px;border-radius:50%;transition:transform .16s ease}
+input.switch:checked{background:#55dfbd}
+input.switch:checked:before{transform:translateX(18px);background:#0d2522}
+tr.selected{background:var(--mint-bg)}
+.system-tasks{padding:4px 22px 20px}
+.system-tasks section{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:21px 0;border-bottom:1px solid var(--edge)}
+.system-tasks section b{display:block;margin:5px 0;color:var(--gold);font-weight:550;font-size:13px}
+.system-tasks .help{margin-top:6px}
+.system-tasks>.help{margin-top:18px}
+.btn.folder-btn,.file{border:0;padding:0;color:var(--mint);text-align:left;background:none;min-height:25px;white-space:normal;overflow-wrap:anywhere}
+.file{gap:8px;color:var(--muted)}
+.btn.folder-btn:hover:not(:disabled){background:none;text-decoration:underline}
+.unit-label{margin:0 0 14px}
+.logs td{vertical-align:top;font-size:12px}
+.log-time{width:116px;color:var(--muted);white-space:nowrap}
+.log-time small{font-size:11px}
+.log-unit{width:20%;color:var(--blue)}
+.log-msg{white-space:pre-wrap;font-family:"JetBrains Mono","DejaVu Sans Mono",monospace;line-height:1.55;user-select:text}
+.unit-label .pill{white-space:normal;overflow-wrap:anywhere}
+.empty{display:flex;flex-direction:column;justify-content:center;align-items:center;padding:40px 24px;text-align:center;gap:8px;min-height:158px;color:var(--sub)}
+.empty>svg{color:var(--mint);margin-bottom:4px}
+.empty strong{color:var(--ink);font-size:15px}
+.empty span{max-width:480px;font-size:13px;overflow-wrap:anywhere}
+.empty .btn{margin-top:10px}
+.spinner{width:24px;height:24px;border-radius:50%;border:2px solid var(--track);border-top-color:var(--mint);animation:spin .85s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.note{display:flex;align-items:flex-start;gap:9px;line-height:1.55;font-size:12px;padding:12px 14px;border-radius:9px;color:var(--muted);background:var(--hover);margin:12px 0;overflow-wrap:anywhere}
+.note.danger{color:var(--rose);background:var(--red-bg);white-space:pre-line}
+.note svg{margin-top:1px}
+.preferences{max-width:925px}
+.preferences .panel{padding:22px 25px}
+.pref-row{gap:16px;border-top:1px solid var(--edge);padding:16px 0;font-size:13px}
+.pref-row:last-child{padding-bottom:0}
+.pref-row small{margin-top:4px}
+.pref-row select{min-width:116px}
+.key-summary{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:15px}
+.key-summary kbd{margin-right:4px}
+.event-list{padding-block:4px}
+.event-list>div:not(.empty){padding:14px 0;display:grid;align-items:center;grid-template-columns:80px 90px 1fr;gap:12px;font-size:13px;overflow-wrap:anywhere}
+.event-list>div+div{border-top:1px solid var(--edge)}
+.event-list .pill{justify-self:start}
+.event-list>div>span:first-child{color:var(--sub)}
+dialog{width:min(504px,90vw);background:var(--panel);color:var(--ink);padding:0;border:1px solid var(--edge);border-radius:17px;max-height:86vh;box-shadow:var(--shadow);overflow:auto}
+dialog::backdrop{background:var(--overlay);backdrop-filter:blur(3px)}
+.dialog-top{padding:19px 22px 14px;border-bottom:1px solid var(--edge);position:sticky;top:0;background:var(--panel);z-index:1}
+.dialog-top h2{font-size:19px;overflow-wrap:anywhere}
+.dialog-body{padding:18px 22px 22px}
+.dialog-body>.meta-row,.dialog-body>div>.meta-row:first-child{margin-top:0}
+.dialog-body>.help{margin-bottom:14px;color:var(--muted)}
+.dialog-body .search{max-width:none;width:100%}
+.dialog-actions{margin-top:18px;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.detail-grid{display:flex;gap:10px;padding:12px 0 16px}
+.detail-grid div{flex:1;background:var(--well);padding:12px;border-radius:9px;font-size:12px;color:var(--sub)}
+.detail-grid b{display:block;color:var(--ink);margin-top:5px;font-size:16px}
+.inset{margin-top:14px;background:var(--well);border-radius:10px;padding:16px}
+.inset h3{margin-bottom:10px}
+.inset h3:not(:first-child){margin-top:17px}
+.picker{max-height:47vh;overflow:auto;margin-top:12px}
+.pick{display:flex;text-align:left;align-items:center;gap:13px;padding:12px;border-radius:8px;width:100%;font-size:13px}
+.pick svg{color:var(--sub)}
+.pick span{flex:1;overflow-wrap:anywhere}
+.pick small{margin-top:3px}
+.pick:hover,.pick:focus-visible{background:var(--hover)}
+.pick:focus-visible{outline-offset:-2px}
+#toast{display:flex;align-items:center;gap:10px;position:fixed;bottom:20px;right:22px;z-index:10;background:var(--mint-bg);
+  color:var(--mint);border:1px solid currentColor;box-shadow:var(--shadow);padding:10px 13px 10px 16px;font-size:13px;border-radius:11px;
+  width:max-content;max-width:min(500px,92vw);max-height:40vh;overflow:auto;overflow-wrap:anywhere}
+#toast.error{background:var(--red-bg);color:var(--rose)}
+body.changing:after{content:"Reviewing request…";position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--well);
+  border:1px solid var(--edge);box-shadow:var(--shadow);border-radius:9px;padding:10px 15px;font-size:13px}
+body.changing dialog .dialog-actions,body.changing .inset,body.changing dialog .picker{pointer-events:none;opacity:.65}
+
+@media(min-width:1450px){
+  body{grid-template-columns:230px minmax(0,1fr)}
+  .nav{height:43px;font-size:14px}.panel{padding:22px 24px}.table-panel{padding:0}.top-tasks{padding:21px 0 9px}
+  .dashboard{grid-template-columns:minmax(0,2fr) minmax(310px,1fr)}
+  .gauge .dial>svg:first-child{width:59px;height:59px}
+  .gauge-foot,.gauge-top,.pair,.mini td,.mini th{font-size:14px}
+  .transfer-figures span,.legend span,.legend b,.big-plot select{font-size:13px}
+}
+@media(max-height:760px){
+  .brand{min-height:67px}.nav{height:35px;margin-bottom:2px}.nav-group+.nav-group{margin-top:12px}
+  .group-label{padding-block:3px 6px}.rail-bottom{padding:8px 3px;margin-bottom:2px}
+  header{padding-block:17px 16px}h1{font-size:25px}.gauge{padding-block:13px}.plot:not(.spark) canvas{height:143px}
+  .history,.transfer{padding-block:13px}.transfer-group{padding:5px 0}
+}
+@media(max-height:660px){
+  .brand{min-height:59px}.nav{height:32px}.nav-group+.nav-group{margin-top:9px}
+  .rail-bottom{padding-block:4px}
+  :root{--space:12px}
+  .gauge{padding-block:11px}.gauge-body b{font-size:29px}.dial>svg:first-child{height:44px;width:44px}
+  .plot:not(.spark) canvas{height:132px}.history .panel-title{margin-bottom:8px}
+}
+@media(max-width:1160px){
+  :root{--space:13px;--pad:20px}
+  body{grid-template-columns:184px minmax(0,1fr)}
+  #rail{padding-inline:9px}.brand{gap:8px}.brand strong{font-size:20px}
+  .nav{gap:10px;padding-inline:10px}.group-label{padding-left:10px}
+  .dashboard{grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr)}
+  .gauge{padding-inline:14px}.gauge-body b{font-size:29px}
+  .dial>svg:first-child{width:44px;height:44px}
+  .history,.transfer,.device-overview{padding-inline:16px}.legend{gap:12px}.legend span{gap:5px}
+  .chart-tabs{gap:15px}
+  .two .panel{padding:16px}th,td{padding-inline:10px}
+  .gauge-foot{font-size:11px}.transfer-figures strong{font-size:14px}
+  .search-btn kbd{display:none}
+}
+@media(max-width:1000px){
+  :root{--pad:18px;--space:12px}
+  body{grid-template-columns:66px minmax(0,1fr)}
+  #rail{padding:0 6px}
+  .nav,.brand{justify-content:center}.nav-group+.nav-group{border-top:1px solid var(--edge);padding-top:11px}
+  .group-label,.nav span,.brand strong{display:none}
+  .nav{height:36px;padding:0}
+  .brand{min-height:67px}
+  .brand svg{width:31px;height:31px}
+  .dashboard{grid-template-columns:minmax(0,1.7fr) minmax(253px,1fr)}
+  .top-tasks .panel-title{padding-inline:16px}
+  .pair{font-size:12px}
+  .big-plot select{max-width:165px}
+  .big-plot .legend{flex-wrap:wrap}
+  .big-plot .legend span{font-size:11px}
+}
+@media(max-width:820px){
+  .dashboard{grid-template-columns:minmax(0,1fr) minmax(214px,.61fr)}
+  .gauge-body b{font-size:26px}.gauge-foot{font-size:10px}.gauge{padding:13px 11px}
+  .gauge-top{font-size:12px}.dial>svg:first-child{width:36px;height:36px}.dial>svg:last-child{width:15px;height:15px}
+  .transfer{padding-inline:12px}.transfer-figures strong{font-size:12px}.transfer-figures span{font-size:11px}
+  .transfer-figures div:last-child{padding-left:7px}
+  .chart-tabs{gap:12px}.chart-tabs button{font-size:11px}
+  .pair{gap:5px;align-items:flex-start;padding-block:5px}.pair>span svg{display:none}
+  .mini th,.mini td{padding-inline:7px;font-size:11px}.mini th:first-child,.mini td:first-child{padding-left:14px}
+  .mini .task strong{font-size:12px}
+  .toolbar>.tools.grow{flex:1 1 330px}
+  .two{grid-template-columns:1fr}
+  .preferences .panel{padding:17px 18px}
+  th,td{font-size:12px;padding-inline:7px}
+  th:first-child,td:first-child{padding-left:12px}th:last-child,td:last-child{padding-right:12px}
+  .segment button{padding-inline:7px}
+  .btn,select{font-size:12px;gap:5px;padding-inline:9px}
+  .meta-row{font-size:11px}.transfer-group .panel-title{margin-bottom:8px}
+}
+@media(max-width:745px){
+  :root{--pad:14px;--space:11px}
+  .dashboard{grid-template-columns:1fr}
+  .gauges{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gauge{padding:12px 15px}
+  .gauge-body{margin:1px 0}
+  .gauge-body b{font-size:25px}.gauge-foot{font-size:11px}
+  .dial{margin-top:-14px}
+  .transfer{flex-direction:row;gap:15px;padding:9px 16px}
+  .transfer-group+.transfer-group{border-top:none;border-left:1px solid var(--edge);padding-left:16px}
+  .transfer-figures strong{font-size:13px}
+  .export{font-size:0;gap:0}
+  .toolbar{gap:9px}
+  #global-tools{gap:6px}
+  .btn.live-btn span{display:none}.btn.live-btn{gap:6px}
+  .processes th:nth-child(3),.processes td:nth-child(3){display:none}
+  .version{max-width:122px}
+  .search{min-width:165px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.nowrap{white-space:nowrap}
+.boot-info{padding:16px 19px}
+.boot-info p{margin-top:8px;white-space:pre-line;font-size:13px;line-height:1.65;color:var(--muted)}
+.preset-row{margin-bottom:18px;font-size:12px}
+@media(min-height:661px) and (max-height:760px){
+  .nav{height:33px}
+}
+@media(min-width:1001px) and (max-height:660px){
+  .nav{height:30px}.nav-group+.nav-group{margin-top:7px}
+}
+
+.cores button{border-radius:6px;padding:5px 6px;margin:-5px -6px}
+.cores button:hover{background:var(--hover)}
+dialog.zoom{width:min(1020px,93vw);max-height:94vh}
+.zoom .plot canvas{height:clamp(150px,42vh,470px)}
+.zoom-stats{margin-top:20px;border:1px solid var(--edge);border-radius:10px;overflow:auto}
+.zoom-stats td,.zoom-stats th{font-size:12px}
+.big-plot .tools select{max-width:min(180px,19vw)}
+.big-plot .tools .btn,.history .tools .btn{padding:5px;min-height:27px}
+@media(max-width:850px){
+  .zoom .plot canvas{height:32vh}
+  .zoom-stats th,.zoom-stats td{padding:7px 10px}
+  .history .tools{gap:5px}
+}
+
+#process-extra,.process-tools{font-size:12px}
+.tree-name{display:flex;align-items:center;gap:6px}
+.tree-name .btn{padding:2px;min-height:19px;border:1px solid var(--edge);border-radius:5px}
+.tree-name .btn svg{width:13px;height:13px}
+.tree-name .twig{display:block;width:19px;flex:none}
+#folder-filter .search{width:100%}
+@media(max-width:745px){#process-extra{display:flex;gap:4px;flex-wrap:wrap}}
+
+@media(min-width:1001px) and (min-height:761px) and (max-height:869px){
+  header{padding-block:17px}
+  :root{--space:14px}
+  .gauge{padding-block:14px}
+  .history,.transfer{padding-block:15px}
+  .history .plot canvas{height:clamp(123px,calc(100vh - 682px),162px)}
+  .mini td{padding-block:7px}
+  #view{padding-bottom:15px}
+}
+.volume .reserve{margin-top:4px;font-size:11px;white-space:normal}
+
+
+/* Project links and a compact navigation drawer for the browser preview. */
+body{grid-template-rows:auto minmax(0,1fr);height:100dvh}
+.demo-bar{grid-column:1/-1;display:flex;align-items:center;gap:18px;
+  padding:9px var(--pad);background:var(--rail);border-bottom:1px solid var(--edge);
+  font-size:13px;color:var(--muted);min-width:0}
+.demo-title{flex:1;display:flex;align-items:center;gap:13px;min-width:0}
+.demo-title>strong{display:none;letter-spacing:-.5px;color:var(--ink);font-size:17px}
+.demo-title>span:first-of-type{color:var(--mint);background:var(--mint-bg);font-weight:630;
+  border-radius:6px;font-size:12px;padding:5px 10px}
+.demo-bar a{color:var(--ink);text-decoration:none;font-weight:630;white-space:nowrap}
+.demo-bar .source{display:flex;gap:7px;align-items:center}
+.demo-bar .source:hover,.demo-bar #help:hover{color:var(--mint)}
+.demo-bar .download{background:var(--mint);color:var(--rail);padding:7px 13px;border-radius:8px}
+.demo-bar .download:hover{filter:brightness(1.08)}
+.demo-bar #help{width:23px;height:23px;border-radius:50%;border:1px solid var(--sub);font-weight:660}
+#menu{display:none}
+#rail,#workspace{grid-row:2}
+#rail{grid-column:1}
+#workspace{grid-column:2}
+#curtain{position:fixed;inset:53px 0 0;background:var(--overlay);z-index:6}
+noscript{position:fixed;inset:25% 5%;text-align:center}
+noscript a{color:var(--mint)}
+@media(min-width:1001px) and (max-height:840px){
+  .brand{min-height:66px}.nav{height:34px;margin-bottom:2px}
+  .nav-group+.nav-group{margin-top:10px}.rail-bottom{padding:8px 3px}
+  .group-label{padding-block:4px 6px}header{padding-block:16px}
+}
+@media(max-width:1000px){.demo-title>strong{display:block}.wide-note{display:none}}
+@media(max-width:800px){.demo-bar{gap:12px}.demo-title>span:first-of-type{display:none}}
+@media(max-width:660px){
+  body{grid-template-columns:minmax(0,1fr);grid-template-rows:58px minmax(0,1fr)}
+  #workspace{grid-column:1}
+  #menu{display:flex;align-items:center;justify-content:center;height:36px;color:var(--ink)}
+  #rail{display:none;position:fixed;inset:58px auto 0 0;padding:0 10px;width:min(250px,85vw);z-index:7}
+  .menu-open #rail{display:flex}
+  #rail .brand{display:none}
+  #rail .group-label{display:block;padding-block:12px 5px}
+  #rail .nav-group+.nav-group{margin-top:0;padding-top:0;border:0}
+  #rail .nav{justify-content:flex-start;padding-inline:12px;height:38px}
+  #rail .nav span{display:inline}
+  .demo-title{flex-direction:column;gap:0;align-items:flex-start;line-height:1.25}
+  .demo-note{font-size:11px;color:var(--mint)}
+  .demo-bar{padding:9px 13px;gap:13px;font-size:12px}
+  .demo-bar .download{padding:8px 11px}.download span{display:none}
+  .demo-bar .source svg{display:none}
+  #curtain{top:58px}
+  header{padding-block:14px;gap:6px}
+  .page-title{flex:1 1 0%;width:0}#global-tools{flex:none}
+  h1{font-size:21px;letter-spacing:-.7px;line-height:1.16}
+  #subtitle{font-size:11px}
+  #global-tools .btn{min-height:32px;padding:7px}
+  .dashboard,.two,.volumes{grid-template-columns:minmax(0,1fr)}
+  .dashboard .transfer{flex-direction:column;gap:9px}
+  .transfer .transfer-group+.transfer-group{border:0;border-top:1px solid var(--edge);padding:12px 0 4px}
+  .transfer-figures strong{font-size:15px}
+  .plot:not(.spark) canvas{height:138px}
+  .panel,.two .panel{padding:13px}
+  .panel.gauge{padding:12px}
+  .panel.top-tasks{padding:0;overflow-x:auto}
+  .panel-title{margin-bottom:10px}
+  .volumes{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
+  .chart-tabs{justify-content:space-between;gap:3px}
+  .chart-tabs button{font-size:11px}
+  .segment{max-width:100%;overflow:auto}
+  .meta-row,.pref-row,.pager,.dialog-actions{flex-wrap:wrap}
+  .pref-row>div{flex:1 1 45%}.pref-row select{min-width:90px}
+  .search,.grow{min-width:0}
+  .search input{width:100%;min-width:0}
+  .toolbar,.tools,.meta-row,.panel-title,.dialog-top{min-width:0}
+  .tools,.dialog-actions{max-width:100%}
+  .table-wrap{max-width:100%;overflow:auto}
+  .table-wrap table{width:max-content;min-width:100%}
+  .table-wrap .flexible{max-width:230px}
+  .table-wrap .log-msg{max-width:245px;min-width:175px;white-space:normal}
+  #links table{min-width:550px}
+  dialog{width:95vw;max-width:95vw}
+  .dialog-body,.dialog-top{padding:15px}
+  #toast{max-width:calc(100vw - 24px);right:12px}
+  .legend{flex-wrap:wrap}
+  .system-tasks section{flex-wrap:wrap}
+  .top-tasks .panel-title{padding-top:10px}
+}
+@media(max-width:410px){
+  :root{--pad:10px;--space:9px}
+  .demo-bar{gap:10px;padding-inline:10px}
+  .demo-title>strong{font-size:15px}
+  .demo-title .demo-note{font-size:10px}
+  .demo-bar .download{padding:8px}
+  h1{font-size:19px}
+  #global-tools{gap:4px}
+  #global-tools .btn{padding:6px}
+  #global-tools .search-btn{display:none}
+  .mini td,.mini th{padding-inline:5px;font-size:10px}
+  .mini th:first-child,.mini td:first-child{padding-left:8px}
+  .mini .task strong{font-size:11px;max-width:86px}
+  .panel.gauge{padding:11px 9px}
+  .gauge-body b{font-size:23px}
+}
+@media(max-width:350px){
+  .demo-bar{gap:8px}
+  .demo-bar #help{width:20px;height:20px}
+  #global-tools .export{display:none}
+  .legend span{font-size:10px;gap:3px}
+  .gauge-foot{font-size:10px}
+}
+
+</style>
+</head>
+<body>
+<div class="demo-bar">
+  <button id="menu" type="button" aria-expanded="false" aria-controls="rail" aria-label="Open navigation">
+    <svg viewBox="0 0 22 22" width="22" height="22" stroke="currentColor" stroke-width="2"><path d="M2 5h18M2 11h18M2 17h18"/></svg>
+  </button>
+  <div class="demo-title">
+    <strong>HostScope</strong><span>Interactive demo</span>
+    <span class="demo-note">Sample data only<span class="wide-note"> · No access to your system</span></span>
+  </div>
+  <button type="button" id="help" aria-label="About this demo" title="About this demo">?</button>
+  <a href="https://github.com/FIRDOUS-BHAT/hostscope" class="source" aria-label="HostScope on GitHub">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 6l-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg> GitHub
+  </a>
+  <a href="https://github.com/FIRDOUS-BHAT/hostscope/releases/latest" class="download">Download<span> for Linux</span><span aria-hidden="true"> ↗</span></a>
+</div>
+<div id="curtain" hidden></div>
+<noscript>Enable JavaScript for the interactive demo or <a href="https://github.com/FIRDOUS-BHAT/hostscope">explore the source on GitHub</a>.</noscript>
+<aside id="rail" aria-label="Navigation"></aside>
+<div id="workspace">
+  <header>
+    <div class="page-title"><h1 id="title">Overview</h1><div id="subtitle"></div></div>
+    <div id="global-tools" class="tools"></div>
+  </header>
+  <main id="main" tabindex="-1">
+    <div id="view"></div>
+  </main>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="toast" aria-live="polite" hidden></div>
+<script>
+"use strict";
+// All values interpolated into markup are escaped, including local process
+// names, package descriptions and journal output. Only templates compose.
+class Markup {
+  constructor(text) { this.text = text; }
+}
+function escape(value) {
+  if (value instanceof Markup) return value.text;
+  if (Array.isArray(value)) return value.map(escape).join('');
+  if (value == null || value === false) return '';
+  return String(value).replace(/[&<>"']/g, ch =>
+    ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[ch]);
+}
+function html(strings, ...values) {
+  return new Markup(strings.reduce((s, part, i) => s + part + escape(values[i]), ''));
+}
+const $ = (sel, node = document) => node.querySelector(sel);
+const $$ = (sel, node = document) => Array.from(node.querySelectorAll(sel));
+const render = (node, value) => { if (node) node.innerHTML = escape(value); };
+const put = (sel, value) => { const node = $(sel); if (node) node.textContent = value; };
+const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+const pct = (value, total) => total ? clamp(Math.round(100 * value / total), 0, 100) : 0;
+// Match df. Filesystem blocks reserved for privileged writers are not
+// available to this account and do not count toward its usable capacity.
+function diskPercent(used,free) {
+  return used+free>0?clamp(Math.ceil(100*used/(used+free)),0,100):0;
+}
+const num = n => Number(n).toLocaleString('en-US');
+const formatTime = time => new Date(time).toLocaleTimeString('en-GB', {hour12:false});
+function bytes(n, digits = 1) {
+  if (!Number.isFinite(n) || n < 0) return '—';
+  const k = n < 1 ? 0 : Math.min(5, Math.floor(Math.log2(n) / 10));
+  return (n / (1024 ** k)).toFixed(k ? digits : 0) + ' ' + ['B','KiB','MiB','GiB','TiB','PiB'][k];
+}
+const kib = (n, digits = 1) => bytes(n * 1024, digits);
+const speed = n => bytes(n) + '/s';
+function duration(seconds) {
+  const d = Math.floor(seconds / 86400), h = Math.floor(seconds / 3600 % 24);
+  const m = Math.floor(seconds / 60 % 60), s = Math.floor(seconds % 60);
+  return d ? d + 'd ' + h + 'h ' + m + 'm' : h ? h + 'h ' + m + 'm' : m + 'm ' + s + 's';
+}
+const paths = {
+  home: 'M3 4h7v8H3z M14 4h7v5h-7z M3 16h7v5H3z M14 13h7v8h-7z',
+  pulse:'M2 12h5l3-8 4 16 3-8h5',
+  processes:'M4 5h16v14H4z M4 9h16 M8 9v10 M12 13h4 M12 16h2',
+  drive:'M5 4h14l3 10v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5z M2 14h20 M6 17h.1 M10 17h.1',
+  hardware:'M2 4h20v13H2z M8 21h8 M12 17v4 M5 11h3l2-4 3 7 2-3h4',
+  services:'M4 6h4m4 0h8M4 12h9m4 0h3M4 18h2m4 0h10 M8 4h4v4H8z M13 10h4v4h-4z M6 16h4v4H6z',
+  start:'M5 5h6a8 8 0 1 1-8 8 M3 4v5h5 M10 9l6 4-6 4z',
+  rocket:'M7 13c0-5 6-11 14-11 0 8-5 14-11 15z M8 9H5l-3 5 5-1 M14 16v3l-5 3 1-5 M4 17l-2 4 4-2 M14 8a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0',
+  clean:'M15 11l6-8 M12 9l6 5-2 3-6-5z M10 12c-1 4-4 5-8 5 3 4 9 5 14 0 M8 20l3-3 M5 3v5 M2.5 5.5h5',
+  box:'M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5v4',
+  sources:'M3 6l9-4 9 4-9 5z M3 11l9 5 9-5 M3 16l9 5 9-5',
+  logs:'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h3',
+  settings:'M9.5 3l.5-1h4l.8 2.5 2.4 1.4 2.5-.5 2 3.5-1.8 2v2.4l1.8 2-2 3.4-2.6-.5-2.3 1.3L14 22h-4l-.8-2.5-2.4-1.4-2.5.5-2-3.5 1.8-2v-2.4l-1.8-2 2-3.4 2.6.5 2.3-1.3z M8.5 12a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0',
+  pause:'M8 5h2v14H8z M14 5h2v14h-2z', play:'M7 4l13 8-13 8z',
+  bell:'M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3z M10 20a2.5 2.5 0 0 0 4 0 M12 2v1',
+  report:'M12 3v12 M7 10l5 5 5-5 M4 15v5h16v-5',
+  cpu:'M5 5h14v14H5z M9 9h6v6H9z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3',
+  memory:'M2 5h20v12H2z M6 9v4 M10 9v4 M14 9v4 M18 9v4 M5 17v3 M9 17v3 M15 17v3 M19 17v3',
+  swap:'M4 8h16l-5-5 M20 16H4l5 5',
+  down:'M12 3v17 M5 13l7 7 7-7', up:'M12 21V4 M5 11l7-7 7 7',
+  incoming:'M18 6 6 18 M6 8v10h10', outgoing:'M6 18 18 6 M8 6h10v10',
+  network:'M2 8a15 15 0 0 1 20 0 M5 12a10.5 10.5 0 0 1 14 0 M8 16a6 6 0 0 1 8 0 M11 20a1 1 0 1 1 2 0 1 1 0 1 1-2 0',
+  close:'M6 6l12 12M18 6 6 18', check:'M4 12l5 5L20 6',
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6',
+  reload:'M3 4v6h6 M21 20v-6h-6 M4 10a8.5 8.5 0 0 1 16-2 M20 14a8.5 8.5 0 0 1-16 2',
+  right:'M9 5l7 7-7 7', left:'M15 5l-7 7 7 7', arrow:'M4 12h16 M14 6l6 6-6 6',
+  external:'M13 4h7v7 M20 4L10 14 M9 5H4v15h15v-5', more:'M5 12h.2 M12 12h.2 M19 12h.2',
+  temp:'M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0 M12 10v8',
+  battery:'M2 6h18v12H2z M22 10v4 M6 10v4 M10 10v4 M14 10v4',
+  fan:'M10 11C4-1 19 1 16 6l-3 4 M13 10c12-6 10 9 5 6l-4-3 M14 13c6 12-9 10-6 5l3-4 M11 14C-1 20 1 5 6 8l4 3 M10 12a2 2 0 1 1 4 0 2 2 0 1 1-4 0',
+  plus:'M12 4v16M4 12h16', minus:'M4 12h16',
+  trash:'M3 6h18M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
+  time:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v5l3 2',
+  folder:'M2 5h8l2 3h10v12H2z', file:'M5 3h9l5 5v13H5z M14 3v5h5',
+  lock:'M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 14v3',
+  power:'M12 2v10 M6 5a9 9 0 1 0 12 0',
+  info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 11v5 M12 8h.1',
+  alert:'M12 3l10 18H2z M12 9v5 M12 17h.1',
+  restore:'M3 4v6h6 M4 10a8.5 8.5 0 1 1 .5 6 M12 8v5l3 2',
+  expand:'M4 10V4h6 M14 4h6v6 M20 14v6h-6 M10 20H4v-6',
+  filter:'M3 5h18l-7 8v6l-4 2v-8z'
+};
+function icon(name, size=17) {
+  return html`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[name] || paths.info}"/></svg>`;
+}
+function button(cmd, text, symbol='', extra='', hint='', value='') {
+  return html`<button type="button" data-cmd="${cmd}" data-value="${value}" class="btn ${extra}"
+    title="${hint || text}" aria-label="${hint || text}">${symbol ? icon(symbol,16) : ''}${text}</button>`;
+}
+function select(id, title, entries, value) {
+  return html`<select data-select="${id}" aria-label="${title}" title="${title}">${entries.map(pair => {
+    const [key,label] = Array.isArray(pair) ? pair : [pair,pair];
+    return html`<option value="${key}" ${String(key)===String(value)?'selected':''}>${label}</option>`;
+  })}</select>`;
+}
+function segment(id, entries, value) {
+  return html`<div class="segment" role="group" aria-label="${id}">${entries.map(([key,label]) =>
+    html`<button data-segment="${id}" data-value="${key}" aria-pressed="${key===value?'true':'false'}">${label}</button>`)}</div>`;
+}
+function pill(text, color='neutral') { return html`<span class="pill ${color}">${text}</span>`; }
+function meter(value, color='mint') {
+  return html`<div class="meter ${color}"><i style="width:${clamp(value,0,100)}%"></i></div>`;
+}
+function note(text, tone='') {
+  return !text ? '' : html`<div class="note ${tone}">${icon(tone==='danger'?'alert':'info',16)}<span>${text}</span></div>`;
+}
+function empty(title, explain='', symbol='search', action='') {
+  return html`<div class="empty">${icon(symbol,28)}<strong>${title}</strong><span>${explain}</span>${action}</div>`;
+}
+let toastTimer;
+function toast(text, error=false) {
+  if (!text) return;
+  const box=$('#toast');
+  render(box,html`${icon(error?'alert':'check')}<span>${text}</span>${button('dismiss','','close','plain','Dismiss')}`);
+  box.hidden=false;
+  box.classList.toggle('error',error);
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>box.hidden=true,error?9500:4200);
+}
+
+const defaults={interval:1,range:60,theme:'dark',cpu:90,memory:90,disk:90,temperature:90,alerts:true,tray:false};
+let prefs={...defaults}, paused=false, page='overview', current=null, samples=[], hardware=[], lastSensorTime=0;
+const db={}, busy={}, problems={}, choices={};
+const viewState={query:'',filter:'',state:'',sort:'',desc:true,offset:0};
+const selected=new Set();
+const dialog=$('#dialog');
+let dialogMode='', activeProcess=null, changing=false;
+function showDialog(title,body,mode='') {
+  dialogMode=mode;
+  dialog.classList.toggle('zoom',mode==='chart');
+  render(dialog,html`<div class="dialog-top"><h2 id="dialog-title">${title}</h2>${button('close','','close','plain','Close')}</div>
+    <div class="dialog-body">${body}</div>`);
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop=0;
+}
+function closeDialog() {
+  if (dialog.open) dialog.close();
+  activeProcess=null;
+  dialogMode='';
+}
+function spinning(label='Loading') {
+  return html`<div class="empty" role="status"><i class="spinner"></i><strong>${label}</strong></div>`;
+}
+function matchText(row,query) {
+  return !query || [row.name,row.id,row.primary,row.secondary,row.detail,row.state].join(' ').toLowerCase().includes(query.toLowerCase());
+}
+const statusColor = v => (['active','Enabled','Configured','running','up','enabled'].includes(v)?'good':
+  ['failed','masked','error','Failed'].includes(v)?'bad':'neutral');
+const resource = kind => hardware.find(r=>r.primary===kind);
+const sensors = kind => hardware.filter(r=>r.primary===kind);
+function cpuTemp() {
+  const t=sensors('Temperature').filter(r=>r.state==='CPU').map(r=>r.bytes/1000);
+  return t.length? Math.max(...t) : null;
+}
+const tempText = t => Number.isFinite(t) ? Math.round(t) + ' °C' : 'Unavailable';
+
+// This module replaces web/desktop.js only in the public demo. All responses
+// are generated in memory. No browser storage, fetch or native operations.
+const MiB = 1024 * 1024, GiB = MiB * 1024, demoHome = '/home/demo';
+const demoRow = (name, id, fields={}) => ({
+  name, id, primary:'', secondary:'', state:'', detail:'', bytes:0, total:0, free:0, locked:false, ...fields
+});
+const demoFiles = [
+  ['Downloads','linux-desktop.iso',4200,2],['Downloads','field-notes.pdf',27,14],
+  ['Downloads','fonts.zip',51,3],['Videos','mountains.webm',2180,.3],
+  ['Videos','timelapse.mp4',1260,20],['Pictures','panorama.tif',280,.8],
+  ['Documents','prototype.odp',19,7],['Projects','archive.tar.gz',740,4],
+  ['Projects','demo.blend',326,1.4],['Music','session.flac',157,13]
+].map(([folder,name,mb,age]) => demoRow(name,demoHome+'/'+folder+'/'+name,{
+  primary:demoHome+'/'+folder, bytes:mb*MiB, total:Math.round(Date.now()/1000-age*86400)
+}));
+const demoUnits = [
+  ['bluetooth','Bluetooth radio','System',264],['cups','Print spooler','System',93],
+  ['dbus','System message bus','System',205],['NetworkManager','Network manager','System',1450],
+  ['pipewire','Media service','User',220],['power-profiles-daemon','Power profiles','System',153],
+  ['syncthing','Folder synchronization','User',815],['systemd-resolved','Network name resolution','System',470],
+  ['wireplumber','Multimedia session manager','User',147]
+];
+const demoDisk={disk:145*1024*1024,disk_total:256*1024*1024,disk_free:99*1024*1024};
+const demoInventory = {
+  services:demoUnits.map(([name,detail,secondary])=>demoRow(name+'.service',name+'.service',{
+    primary:name==='cups'?'inactive':'active',secondary,detail,state:name==='cups'?'disabled':'enabled',
+    locked:['dbus','NetworkManager','systemd-resolved'].includes(name)
+  })),
+  hardware:[
+    demoRow('Pop!_OS 24.04 LTS','os',{primary:'System',secondary:'COSMIC',detail:'6.18.0-generic',state:'Demo workstation'}),
+    demoRow('AMD Ryzen 7 7840U','cpu',{primary:'Processor',secondary:'powersave',bytes:3300000}),
+    demoRow('CPU package','temp',{primary:'Temperature',secondary:'k10temp',state:'CPU',bytes:56000}),
+    demoRow('Graphics','gpu',{primary:'Temperature',secondary:'amdgpu',state:'GPU',bytes:45000}),
+    demoRow('NVMe','nvme',{primary:'Temperature',secondary:'nvme',state:'Disk',bytes:37000}),
+    demoRow('BAT0','battery',{primary:'Battery',secondary:'Charging',bytes:78,total:42780000,detail:'97%',state:'82'}),
+    demoRow('CPU fan','fan',{primary:'Fan',bytes:2240}),
+    demoRow('AMD Radeon · card0','card0',{primary:'Graphics',state:'23',bytes:451*MiB,total:2*GiB,secondary:'active'}),
+    demoRow('wlan0','wlan0',{primary:'Network',secondary:'up',state:'Wireless',bytes:866,total:1500})
+  ],
+  volumes:[demoRow('/','root',{primary:'/dev/nvme0n1p2',secondary:'ext4',bytes:demoDisk.disk*1024,
+      total:demoDisk.disk_total*1024,free:demoDisk.disk_free*1024}),
+    demoRow('/mnt/Archive','archive',{primary:'/dev/sda1',secondary:'ext4',bytes:812*GiB,total:990*GiB,free:178*GiB})],
+  startup:['Calendar','Files','Mail','Music','Syncthing'].map((name,i)=>demoRow(name,name.toLowerCase()+'.desktop',{
+    primary:i===1||i===3?'Disabled':'Configured',secondary:i===1?'System':'User'
+  })),
+  apps:['Calculator','Editor','Terminal'].map(name=>demoRow(name,name.toLowerCase()+'.desktop')),
+  cache:['Browser','Thumbnails','Media previews','Font cache','Editor logs'].map((name,i)=>
+    demoRow(name,demoHome+(i===4?'/.local/state/editor/old.log':'/.cache/'+name.toLowerCase()),{
+      primary:['App cache','Thumbnails','App cache','App cache','Old logs'][i],bytes:[670,327,98,14,6][i]*MiB})),
+  trash:[demoRow('Old previews',demoHome+'/.local/share/Trash/files/Old previews',{
+    primary:'Trash',detail:demoHome+'/.cache/Old previews',bytes:277*MiB})],
+  maintenance:[demoRow('APT downloads','apt',{primary:'6 packages',bytes:183*MiB,detail:'Remove downloaded package archives.'}),
+    demoRow('Archived journal','journal',{primary:'584 MiB total',detail:'Remove archived entries older than 30 days.'})],
+  packages:[
+    ['Blender','4.3','Flatpak · User',392],['GIMP','3.0','Flatpak · System',248],['Inkscape','1.4','Snap',186],
+    ['libreoffice-core','24.2','APT',135],['git','2.43','APT',44],['systemd','255.4','APT',14],
+    ['hostscope','0.3.0','APT',1.1]
+  ].map(([name,primary,secondary,mb])=>demoRow(name,name,{primary,secondary,bytes:mb*MiB,locked:['systemd','hostscope'].includes(name)})),
+  updates:[demoRow('example-editor','example-editor',{primary:'2.4',secondary:'amd64',detail:'2.3'})],
+  sources:[demoRow('System archives','system',{primary:'Enabled',secondary:'https://archive.ubuntu.com/ubuntu',state:'noble',locked:true}),
+    demoRow('Editor','editor',{primary:'Enabled',secondary:'https://packages.example.org/editor',state:'stable'})]
+};
+
+function demoFolder(op, target) {
+  const title=target||demoHome;
+  const rows=title===demoHome ? Array.from(new Set(demoFiles.map(f=>f.primary))).sort().map(id=>
+    demoRow(id.split('/').pop(),id,{primary:'Folder',bytes:demoFiles.filter(f=>f.primary===id).reduce((s,f)=>s+f.bytes,0)}))
+    : demoFiles.filter(f=>f.primary===title).map(f=>({...f,primary:'File'}));
+  return {kind:op,rows,title,check:demoHome,detail:String(rows.reduce((s,f)=>s+f.bytes,0)),notice:''};
+}
+
+async function request(op,{target,action,scope}={}) {
+  if(op==='settings')return {kind:op,notice:'{}'};
+  if(op==='interval')return {kind:'done'};
+  if(op==='browse'||op==='analyze')return demoFolder(op,target);
+  let rows=Object.hasOwn(demoInventory,op)?demoInventory[op]:null;
+  if(op==='cache'&&scope==='Trash')rows=demoInventory.trash;
+  if(op==='boot')rows=demoUnits.filter(u=>u[2]===scope).map(([name,,,ms])=>
+    demoRow(name+'.service',name+'.service',{bytes:ms,primary:ms+'ms',state:'service'}));
+  if(op==='journal'){
+    const units=demoInventory.services.filter(s=>scope==='Kernel'||s.secondary===scope);
+    rows=units.filter(s=>!target||s.id===target).map((s,i)=>demoRow(
+      action==='all'?'Started '+s.detail+'.':'Delayed response during startup. Retrying.',
+      String(i),{primary:new Date(Date.now()-1000*(90+i*358)).toISOString().slice(0,19),secondary:scope==='Kernel'?'kernel':s.id}
+    ));
+  }
+  if(op==='finder')rows=demoFiles.filter(f=>f.name.toLowerCase().includes(target.toLowerCase()) &&
+    f.bytes>=Number(scope)*MiB && (!Number(action)||Date.now()/1000-f.total<Number(action)*86400));
+  if(rows)return {kind:op,rows,notice:''};
+  const info='This demo uses sample data. Only the Linux app can perform that action.';
+  if(op==='tray')throw new Error(info);
+  if(dialog.open)closeDialog();
+  return {kind:'cancelled',notice:info};
+}
+
+const demoTasks = [
+  [1,'systemd',0,0,12],[814,'pipewire',1,1000,48],[1082,'cosmic-comp',1,1000,246],
+  [1223,'firefox',1,1000,685],[1291,'Web Content',1223,1000,281],[1294,'Web Content',1223,1000,176],
+  [1318,'Web Content',1223,1000,277],[1502,'blender',1,1000,1603],[1614,'code',1,1000,498],
+  [1631,'code',1614,1000,206],[1677,'rust-analyzer',1614,1000,517],[1909,'cosmic-term',1,1000,84],
+  [1992,'bash',1909,1000,8],[2362,'hostscope',1992,1000,41],[2596,'WebKitWebProcess',2362,1000,172],
+  [2844,'nautilus',1,1000,110],[3190,'syncthing',1,1000,86],[4512,'ffmpeg',1992,1000,333]
+];
+function demoSample(i) {
+  const wave=(n,a,phase=0)=>Math.sin(i/n+phase)*a;
+  const cpu=Math.round(32+wave(7,12)+wave(2.1,6)+wave(.72,4)+(i%23<3?19:0));
+  const rx=Math.round((4.3+wave(4,2.9)+wave(1,1))*MiB),tx=Math.round((.67+wave(3,.42))*MiB);
+  const read=Math.round((19+wave(2,11)+wave(.5,6))*MiB),written=Math.round((3.6+wave(2.8,3))*MiB);
+  return {kind:'snapshot',cpu,cores:Array.from({length:16},(_,j)=>clamp(Math.round(cpu+wave(3,24,j)+wave(1,8,j*2)),1,100)),
+    memory:Math.round((10.8+wave(11,.9)+wave(3,.25))*MiB),memory_total:16*MiB,swap:1.5*MiB,swap_total:8*MiB,
+    ...demoDisk,rx,tx,read,written,load:[3+wave(17,1.3),2.73+wave(49,.44),2.1+wave(180,.22)].map(n=>n.toFixed(2)).join(' '),
+    uid:1000,uptime:163702+i,ticks:100,pressure_cpu:(cpu*.07).toFixed(2),pressure_mem:'0.04',pressure_io:'0.34',
+    links:[{name:'wlan0',incoming:rx,outgoing:tx,received:28*GiB,sent:6*GiB}],
+    drives:[{name:'nvme0n1',incoming:read,outgoing:written,received:42*GiB,sent:14*GiB}],
+    processes:demoTasks.map(([pid,name,parent,uid,mb],j)=>{
+      const share=[0,1,9,22,8,4,1,41,12,3,2,1,0,1,2,0,2,36][j];
+      return {pid,name,parent,uid,rss:mb*1024,threads:3+j%9,nice:0,started:200+pid*31,
+        virtual_kib:mb*2100,cpu:Math.round(share*cpu/26),state:share>30?'R':'S'};
+    })};
+}
+
+// Keep bounded, timestamped samples. Process lists never enter the history.
+let chartMode = 'usage', linkFilter='', diskFilter='', hover=null;
+function addSample(data, now=Date.now()) {
+  const load=data.load.split(/\s+/).map(Number);
+  const reads = list => Object.fromEntries(list.slice(0,128).map(d=>[d.name,[d.incoming,d.outgoing]]));
+  const point={
+    at:now, cpu:data.cpu, memory:pct(data.memory,data.memory_total), swap:pct(data.swap,data.swap_total),
+    disk:diskPercent(data.disk,data.disk_free), rx:data.rx, tx:data.tx, read:data.read, written:data.written,
+    load1:load[0],load5:load[1],load15:load[2], cores:data.cores.slice(), temp:cpuTemp(),
+    links:reads(data.links), drives:reads(data.drives), tasks:data.processes.length,
+    cpuStall:data.pressure_cpu===''?null:Number(data.pressure_cpu),
+    memStall:data.pressure_mem===''?null:Number(data.pressure_mem),
+    ioStall:data.pressure_io===''?null:Number(data.pressure_io),
+    gap:samples.length>0 && now-samples.at(-1).at > prefs.interval*1800+500,
+  };
+  if (samples.length && now<=samples.at(-1).at) samples=[];
+  samples.push(point);
+  while (samples.length>901 || now-samples[0].at>900000) samples.shift();
+}
+const plots={
+  usage: [['CPU','cpu','mint'],['Memory','memory','purple']],
+  network: [['Download','rx','blue'],['Upload','tx','mint']],
+  io: [['Read','read','gold'],['Write','written','rose']],
+  load: [['1 min','load1','mint'],['5 min','load5','purple'],['15 min','load15','gold']],
+  pressure: [['CPU','cpuStall','mint'],['Memory','memStall','purple'],['I/O','ioStall','gold']],
+  capacity: [['Root disk','disk','gold'],['Swap','swap','blue']],
+  thermal: [['CPU temperature','temp','gold']],
+};
+function plotValue(s,metric,all=false) {
+  if(metric.startsWith('core-')) return s.cores[Number(metric.slice(5))];
+  if (!all && linkFilter && (metric==='rx' || metric==='tx'))
+    return s.links[linkFilter]?.[metric==='rx'?0:1];
+  if (!all && diskFilter && (metric==='read' || metric==='written'))
+    return s.drives[diskFilter]?.[metric==='read'?0:1];
+  return s[metric];
+}
+function plotLabel(key,value,short=false) {
+  if (!Number.isFinite(value)) return '—';
+  if (key==='network' || key==='io') return short?bytes(value,value>=1024 && value<10240?1:0):speed(value);
+  if (key==='load') return value.toFixed(short?1:2);
+  if (key==='thermal') return Math.round(value)+'°C';
+  return (key==='pressure' && !short ? value.toFixed(2) : Math.round(value)) + '%';
+}
+function plot(key,small=false) {
+  const series=plots[key];
+  const labels=series.map(([title])=>title).join(' and ');
+  return html`<div class="plot ${small?'spark':''}" data-plot="${key}">
+    <canvas role="img" aria-label="${labels} history"></canvas><div class="hoverbox" hidden></div>
+    ${small?'':html`<div class="legend">${series.map(([title,metric,color])=>html`<span class="${color}">
+      <i class="dot"></i>${title} <b data-latest="${metric}">—</b></span>`)}</div>`}
+  </div>`;
+}
+function cssColor(key) {
+  return getComputedStyle(document.documentElement).getPropertyValue('--'+key).trim();
+}
+function niceUpper(v) {
+  if (!v) return 1;
+  const scale=10 ** Math.floor(Math.log10(v));
+  return ([1,1.5,2,2.5,3,4,5,6,8,10].find(x=>x*scale>=v)||10)*scale;
+}
+function drawPlot(box) {
+  if (!samples.length || !box.isConnected) return;
+  const key=box.dataset.plot, curves=plots[key], small=box.classList.contains('spark');
+  const canvas=$('canvas',box), w=canvas.clientWidth, h=canvas.clientHeight;
+  if (!w || !h) return;
+  const scale=window.devicePixelRatio||1;
+  if (canvas.width!==Math.round(w*scale) || canvas.height!==Math.round(h*scale)) {
+    canvas.width=Math.round(w*scale);
+    canvas.height=Math.round(h*scale);
+  }
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(scale,0,0,scale,0,0);
+  ctx.clearRect(0,0,w,h);
+  const end=samples.at(-1).at, range=(small?60:prefs.range)*1000;
+  const data=samples.filter(s=>s.at>=end-range);
+  const span=Math.max(1000,end-data[0].at);
+  const x0=small?3:(key==='io'||key==='network'?64:key==='pressure'?49:43), x1=w-(small?3:8);
+  const y0=small?4:10, y1=h-(small?5:24);
+  if (x1<=x0 || y1<=y0) return;
+  const x=s=>x1-((end-s.at)/span)*(x1-x0);
+  const sets=curves.map(([name,metric,color])=>({
+    name,metric,color:cssColor(color), values:data.map(s=>plotValue(s,metric,small || page==='overview')),
+  }));
+  const peak=Math.max(0,...sets.flatMap(d=>d.values.filter(Number.isFinite)));
+  const max=key==='usage'||key==='capacity'||key.startsWith('core-')?100:key==='thermal'?Math.max(100,niceUpper(peak)):
+    key==='network'||key==='io'?Math.max(1024,niceUpper(peak*1.16)):niceUpper(Math.max(1,peak*1.1));
+  const y=v=>y1-(v/max)*(y1-y0);
+  if (!small) {
+    ctx.fillStyle=cssColor('sub');
+    ctx.font='11px system-ui, sans-serif';
+    ctx.textAlign='right';
+    ctx.textBaseline='middle';
+    const steps=h>=158?4:2;
+    for(let i=0;i<=steps;i++) {
+      const value=max*i/steps, yy=Math.floor(y(value))+.5;
+      ctx.beginPath();
+      ctx.strokeStyle=cssColor('grid');
+      ctx.lineWidth=1;
+      ctx.setLineDash(i?[3,4]:[]);
+      ctx.moveTo(x0,yy); ctx.lineTo(x1,yy); ctx.stroke();
+      const label=key==='pressure' && max<4 && value>0?value.toFixed(2)+'%':plotLabel(key,value,true);
+      ctx.fillText(label,x0-9,yy);
+    }
+    ctx.setLineDash([]);
+    ctx.textBaseline='bottom';
+    const columns=Math.max(1,Math.min(w<360?2:4,Math.floor(span/1000)));
+    for(let i=0;i<=columns;i++) {
+      ctx.textAlign=i===0?'left':i===columns?'right':'center';
+      const sec=Math.round(span*(1-i/columns)/1000);
+      const label=i===columns?(paused?'Paused':'Now'):sec>=60?Math.floor(sec/60)+'m '+(sec%60?sec%60+'s':''):sec+'s';
+      if (data.length>1 || i===columns) ctx.fillText(label,x0+(x1-x0)*i/columns,h);
+    }
+  }
+  ctx.lineJoin='round';ctx.lineCap='round';
+  for (const set of sets) {
+    const gradient=ctx.createLinearGradient(0,y0,0,y1);
+    gradient.addColorStop(0,set.color+'44');
+    gradient.addColorStop(1,set.color+'02');
+    let line=[];
+    function flush() {
+      if (!line.length) return;
+      ctx.beginPath();
+      line.forEach(([xx,yy],i)=>i?ctx.lineTo(xx,yy):ctx.moveTo(xx,yy));
+      ctx.lineWidth=small?1.6:2.1;
+      ctx.strokeStyle=set.color;ctx.stroke();
+      ctx.lineTo(line.at(-1)[0],y1);
+      ctx.lineTo(line[0][0],y1);
+      ctx.closePath();ctx.fillStyle=gradient;ctx.fill();
+      if(line.length===1 || line.at(-1)[0]===x1) {
+        const [xx,yy]=line.at(-1);
+        ctx.beginPath();ctx.arc(xx,yy,small?2:3.4,0,2*Math.PI);
+        ctx.fillStyle=set.color;ctx.fill();
+      }
+      line=[];
+    }
+    data.forEach((s,i)=>{
+      const value=set.values[i];
+      if (s.gap || !Number.isFinite(value)) flush();
+      if (Number.isFinite(value)) line.push([x(s),y(value)]);
+    });
+    flush();
+    putLegend(box,set.metric,plotLabel(key,set.values.at(-1)));
+  }
+  const tip=$('.hoverbox',box);
+  if (!small && hover?.box===box) {
+    let ix=0;
+    for(let i=1;i<data.length;i++) if(Math.abs(x(data[i])-hover.x)<Math.abs(x(data[ix])-hover.x)) ix=i;
+    const xx=x(data[ix]);
+    ctx.beginPath();ctx.strokeStyle=cssColor('sub');ctx.lineWidth=1;ctx.setLineDash([2,3]);
+    ctx.moveTo(xx,y0);ctx.lineTo(xx,y1);ctx.stroke();
+    for (const set of sets) if(Number.isFinite(set.values[ix])) {
+      ctx.beginPath();ctx.arc(xx,y(set.values[ix]),3.5,0,Math.PI*2);ctx.fillStyle=set.color;ctx.fill();
+    }
+    render(tip,html`<b>${formatTime(data[ix].at)}</b>${sets.map(set=>html`<div><span>${set.name}</span><strong>${plotLabel(key,set.values[ix])}</strong></div>`)}`);
+    tip.hidden=false;
+    tip.style.left=clamp(xx+(xx>w*.56?-tip.offsetWidth-12:12),0,w-tip.offsetWidth)+'px';
+  } else tip.hidden=true;
+}
+function putLegend(box,key,text) {
+  const el=$('[data-latest="'+key+'"]',box);
+  if (el) el.textContent=text;
+}
+let drawFrame;
+function redraw() {
+  cancelAnimationFrame(drawFrame);
+  drawFrame=requestAnimationFrame(()=>{
+    if(dialog.open && dialogMode==='chart') {
+      $$('.plot',dialog).forEach(drawPlot);updateChartStats();
+    } else $$('#view .plot').forEach(drawPlot);
+  });
+}
+document.addEventListener('pointermove',e=>{
+  const box=e.target.closest('.plot:not(.spark)');
+  if (box && e.target.tagName==='CANVAS') {
+    hover={box,x:e.clientX-box.getBoundingClientRect().left}; redraw();
+  } else if (hover) { hover=null; redraw(); }
+});
+document.addEventListener('pointerleave',()=>{hover=null;redraw()});
+new ResizeObserver(redraw).observe($('#view'));
+
+const titles={usage:'CPU & memory',network:'Network activity',io:'Disk throughput',load:'Load average',thermal:'CPU temperature',pressure:'Resource stalls',capacity:'Root disk & swap'};
+function chartName(key) {
+  return titles[key] || 'CPU '+key.slice(5);
+}
+function zoomButton(key) {
+  return button('expand','','expand','plain','Expand '+chartName(key),key);
+}
+let zoomed='';
+function expandChart(key) {
+  if(key.startsWith('core-')) plots[key]=[[chartName(key),key,'mint']];
+  if(!Object.hasOwn(plots,key))return;
+  zoomed=key;
+  hover=null;
+  const scope=page==='overview'?'':key==='network'?linkFilter:key==='io'?diskFilter:'';
+  showDialog(chartName(key)+(scope?' · '+scope:''),html`
+    <div class="toolbar"><span class="muted" id="sample-count"></span>${segment('range',ranges,prefs.range)}</div>
+    ${plot(key)}
+    <div class="zoom-stats"></div>`,'chart');
+  redraw();
+}
+function updateChartStats() {
+  if(!samples.length || !zoomed)return;
+  const data=samples.filter(s=>s.at>=samples.at(-1).at-prefs.range*1000);
+  put('#sample-count',num(data.length)+' readings · '+duration(Math.floor((data.at(-1).at-data[0].at)/1000)));
+  render($('.zoom-stats',dialog),html`<table><thead><tr><th>Series</th><th class="number">Low</th><th class="number">Average</th><th class="number">Peak</th></tr></thead>
+    <tbody>${plots[zoomed].map(([name,key,color])=>{
+      const values=data.map(s=>plotValue(s,key,page==='overview')).filter(Number.isFinite);
+      const avg=values.reduce((n,v)=>n+v,0)/values.length;
+      return html`<tr><td class="${color}">${name}</td>
+        ${[Math.min(...values),avg,Math.max(...values)].map(v=>html`<td class="number">${plotLabel(zoomed,v)}</td>`)}</tr>`;
+    })}</tbody></table>`);
+}
+
+const ranges=[[60,'1 min'],[300,'5 min'],[900,'15 min']];
+const chartTabs=[['usage','CPU & RAM'],['network','Network'],['io','Disk I/O'],['load','Load']];
+const processStates={R:'Running',S:'Sleeping',D:'Waiting',T:'Stopped',t:'Tracing',Z:'Zombie',I:'Idle',X:'Exited'};
+function pageLink(name,label,cls='text-link') {
+  return html`<button class="${cls}" data-page="${name}">${label}${icon('arrow',15)}</button>`;
+}
+function ring(label,value,detail,color,symbol,to,hint='') {
+  return html`<button class="panel gauge ${color}" data-page="${to}" title="${hint||'Inspect '+label}">
+    <span class="gauge-top"><span>${label}</span>${icon('outgoing',14)}</span>
+    <span class="gauge-body"><b>${value==null?'—':value+'%'}</b><span class="dial">
+      <svg viewBox="0 0 48 48" width="50" height="50" aria-hidden="true">
+        <circle cx="24" cy="24" r="20" fill="none" stroke="var(--track)" stroke-width="4"/>
+        <circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"
+          transform="rotate(-90 24 24)" stroke-dasharray="${(value||0)*1.25664} 126"/>
+      </svg>${icon(symbol,19)}</span></span>
+    <span class="gauge-foot">${detail}</span></button>`;
+}
+function gauges(d) {
+  const root=d.disk_total?diskPercent(d.disk,d.disk_free):null;
+  const reserve=Math.max(0,d.disk_total-d.disk-d.disk_free);
+  const diskHint=kib(d.disk)+' used · '+kib(d.disk_free)+' available'+(reserve?' · '+kib(reserve)+' reserved':'');
+  return [
+    ring('CPU',d.cpu,d.cores.length+' logical cores','mint','cpu','resources'),
+    ring('Memory',pct(d.memory,d.memory_total),kib(d.memory)+' / '+kib(d.memory_total),'purple','memory','resources'),
+    ring('Root disk',root,kib(d.disk_free)+' available',root>=prefs.disk?'rose':'gold','drive','storage',diskHint),
+    ring('Swap',d.swap_total?pct(d.swap,d.swap_total):null,d.swap_total?kib(d.swap)+' / '+kib(d.swap_total):'No swap configured','blue','swap','resources')
+  ];
+}
+function information(title,value,symbol='',color='') {
+  return html`<div class="pair"><span>${symbol?icon(symbol,16):''}${title}</span><strong class="${color}">${value||'—'}</strong></div>`;
+}
+function overview() {
+  return html`<div class="dashboard">
+    <div id="gauges" class="gauges"></div>
+    <section class="panel history">
+      <div class="panel-title"><h2>Activity</h2><div class="tools">${segment('range',ranges,prefs.range)}${zoomButton(chartMode)}</div></div>
+      <div class="chart-tabs">${chartTabs.map(([k,v])=>html`<button data-cmd="chart" data-value="${k}" aria-pressed="${k===chartMode?'true':'false'}">${v}</button>`)}</div>
+      <div id="overview-plot">${plot(chartMode)}</div>
+    </section>
+    <section class="panel transfer">
+      ${[['network','Network','network'],['io','Disk I/O','drive']].map(([key,title,symbol])=>html`<div class="transfer-group">
+        <div class="panel-title"><h3>${icon(symbol,17)}${title}</h3>${plot(key,true)}</div>
+        <div class="transfer-figures">${plots[key].map(([name,id,color],i)=>html`<div>
+          <span class="${color}">${icon(i?'outgoing':'incoming',15)}${name}</span>
+          <strong id="rate-${id}">—</strong></div>`)}</div>
+      </div>`)}
+    </section>
+    <section class="panel top-tasks">
+      <div class="panel-title"><h2>Top processes</h2>${pageLink('processes','View all')}</div>
+      <table class="mini"><thead><tr><th>Process</th><th class="number">PID</th><th class="number">CPU</th><th class="number">Memory</th></tr></thead><tbody id="top-list"></tbody></table>
+    </section>
+    <section class="panel device-overview">
+      <div class="panel-title"><h2>System</h2>${pageLink('hardware','Details')}</div>
+      <div id="machine-summary"></div>
+    </section>
+  </div>`;
+}
+function taskName(r) {
+  return html`<button class="task" data-cmd="process-detail" data-value="${r.pid}:${r.started}" title="Inspect ${r.name} (PID ${r.pid})">
+    <span class="state-light ${r.state==='R'?'running':r.state==='Z'?'zombie':''}"></span><strong>${r.name}</strong></button>`;
+}
+function updateOverview(d) {
+  render($('#gauges'),gauges(d));
+  for (const i of ['rx','tx','read','written']) put('#rate-'+i,speed(d[i]));
+  const rows=d.processes.slice().sort((a,b)=>b.cpu-a.cpu||b.rss-a.rss).slice(0,5);
+  render($('#top-list'),rows.map(r=>html`<tr><td>${taskName(r)}</td><td class="number muted">${r.pid}</td>
+      <td class="number mint">${r.cpu}%</td><td class="number">${kib(r.rss,0)}</td></tr>`));
+  const battery=resource('Battery'), os=resource('System'), temp=cpuTemp();
+  render($('#machine-summary'),html`
+    <div class="machine-name">${os?.state || resource('Processor')?.name || 'Linux workstation'}</div>
+    ${information('Uptime',duration(d.uptime),'time')}
+    ${information('Load avg.',d.load,'pulse')}
+    ${information('Processes',num(d.processes.length),'processes')}
+    ${temp!==null?information('CPU temp.',tempText(temp),'temp',temp>=prefs.temperature?'rose':''):''}
+    ${battery?information('Battery',battery.bytes+'% · '+battery.secondary,'battery'):''}`);
+}
+function chartPanel(key,title,controls='') {
+  return html`<section class="panel big-plot"><div class="panel-title"><h2>${title}</h2><div class="tools">${controls}${zoomButton(key)}</div></div>${plot(key)}</section>`;
+}
+function resourcePage() {
+  const links=current?.links.map(i=>i.name)||[], drives=current?.drives.map(i=>i.name)||[];
+  if(!links.includes(linkFilter)) linkFilter='';
+  if(!drives.includes(diskFilter)) diskFilter='';
+  return html`<div class="toolbar"><div class="muted">Hover over a chart for exact readings</div>${segment('range',ranges,prefs.range)}</div>
+    <div class="two">
+      ${chartPanel('usage','Processor & memory')}
+      ${chartPanel('load','Load average')}
+      <section class="panel wide"><div class="panel-title"><h2>Logical cores</h2><span id="core-summary" class="muted"></span></div><div id="cores" class="cores"></div></section>
+      ${chartPanel('network','Network',select('link','Network interface',[['','All physical'],...links],linkFilter))}
+      ${chartPanel('io','Disk I/O',select('drive','Block device',[['','All drives'],...drives],diskFilter))}
+      ${chartPanel('pressure','Resource stalls')}
+      <section class="panel"><div class="panel-title"><h2>Memory allocation</h2>${button('expand','Disk & swap history','expand','plain','','capacity')}</div><div id="ram-bars"></div>
+        <p class="muted help">Stalls show the share of the last 10 seconds when at least one task was waiting for CPU, memory, or I/O.</p></section>
+      <section class="panel wide"><div class="panel-title"><h2>Network interfaces</h2><span class="muted">Totals since link creation</span></div><div id="links"></div></section>
+    </div>`;
+}
+function allocation(label,used,total,color) {
+  return html`<div class="allocation">${information(label,total?kib(used)+' / '+kib(total):'Disabled')}${meter(pct(used,total),color)}</div>`;
+}
+function updateResources(d) {
+  put('#core-summary',d.cores.length+' cores · '+d.cpu+'% total');
+  render($('#cores'),d.cores.map((n,i)=>html`<button data-cmd="expand" data-value="core-${i}" title="Show history for CPU ${i}"><span>CPU ${i}<strong>${n}%</strong></span>${meter(n,n>=90?'rose':n>=70?'gold':'mint')}</button>`));
+  render($('#ram-bars'),[allocation('Physical',d.memory,d.memory_total,'purple'),allocation('Swap',d.swap,d.swap_total,'blue')]);
+  const byName=new Map(sensors('Network').map(e=>[e.id,e]));
+  const list=d.links.slice().sort((a,b)=>Number(byName.get(a.name)?.state==='Virtual')-Number(byName.get(b.name)?.state==='Virtual')||
+    b.incoming+b.outgoing-a.incoming-a.outgoing);
+  render($('#links'),list.length?html`<div class="table-wrap"><table><thead><tr>
+    <th>Interface</th><th>Status</th><th class="number">Down</th><th class="number">Up</th><th class="number">Received</th><th class="number">Sent</th>
+    </tr></thead><tbody>${list.map(r=>{
+    const item=byName.get(r.name);
+    return html`<tr><td><strong>${r.name}</strong><small>${item?.state || ''} ${item?.bytes?' · '+item.bytes+' Mbps':''}</small></td>
+      <td>${item?pill(item.secondary,statusColor(item.secondary)):'—'}</td>
+      <td class="number blue">${speed(r.incoming)}</td><td class="number mint">${speed(r.outgoing)}</td>
+      <td class="number">${bytes(r.received)}</td><td class="number">${bytes(r.sent)}</td></tr>`;
+  })}</tbody></table></div>`:empty('No network interfaces','Loopback traffic is excluded.','network'));
+}
+function hardwarePage() {
+  return html`<div class="toolbar"><span id="sensor-time" class="muted"></span>${button('refresh','Refresh','reload')}</div>
+    <div id="sensor-notice"></div>
+    <div class="two">
+      <div id="machine" class="panel"></div>
+      ${chartPanel('thermal','CPU temperature')}
+      <div id="thermal" class="panel"></div>
+      <div class="stack" id="power"></div>
+    </div>`;
+}
+function updateHardware() {
+  const cpu=resource('Processor'), os=resource('System');
+  put('#sensor-time',lastSensorTime?'Last sensor reading at '+formatTime(lastSensorTime):'Reading available sensors…');
+  render($('#sensor-notice'),note(problems.hardware,'danger'));
+  render($('#machine'),html`<h2>Device information</h2>
+    <div class="model">${cpu?.name||'Linux processor'}</div>
+    ${information('Model',os?.state)}
+    ${information('Operating system',os?.name)}
+    ${information('Kernel',os?.detail)}
+    ${information('Desktop',os?.secondary)}
+    ${information('CPU policy',cpu?.secondary)}
+    ${cpu?.bytes?information('Core 0 frequency',(cpu.bytes/1e6).toFixed(2)+' GHz'):''}`);
+  const temps=sensors('Temperature'), fans=sensors('Fan');
+  render($('#thermal'),html`<div class="panel-title"><h2>Temperatures</h2>${icon('temp',19)}</div>
+    ${temps.map(r=>html`<div class="sensor"><div><strong>${r.state} · ${r.name}</strong><small>${r.secondary}${r.total?' · Critical at '+tempText(r.total/1000):''}</small></div>
+      <b class="${r.bytes>=(r.total||90000)?'rose':'mint'}">${(r.bytes/1000).toFixed(1)} °C</b></div>`)}
+    ${!temps.length?empty('No readings','No supported temperature sensors are exposed by the kernel.','temp'):''}
+    ${fans.length?html`<h3 class="separated">Fan speed</h3>${fans.map(f=>information(f.name.replaceAll('_',' '),num(f.bytes)+' rpm','fan'))}`:''}`);
+  const graphics=sensors('Graphics'), batteries=sensors('Battery');
+  render($('#power'),html`${batteries.map(r=>html`<section class="panel"><div class="panel-title"><h2>Battery · ${r.name}</h2>${icon('battery',20)}</div>
+      <div class="big-value">${r.bytes}% <small>${r.secondary}</small></div>${meter(r.bytes,'mint')}
+      ${r.detail?information('Full vs. design capacity',r.detail):''}
+      ${r.total?information('Current power',(r.total/1e6).toFixed(1)+' W'):''}
+      ${r.state&&r.state!=='0'?information('Charge cycles',r.state):''}</section>`)}
+    <section class="panel"><h2>Graphics</h2>
+      ${graphics.map(r=>html`<div class="gpu">${information(r.name,r.secondary||'Detected')}
+        ${r.state?information('GPU use',r.state+'%'):' ' }
+        ${r.total?allocation('Video memory',r.bytes/1024,r.total/1024,'purple'):''}</div>`)}
+      ${!graphics.length?empty('No graphics readings','The driver has not exposed device counters.','hardware'):''}
+      <p class="help muted">Availability depends on the driver. Sleeping graphics devices are left idle.</p>
+    </section>`);
+}
+
+function searchBox(hint) {
+  return html`<label class="search">${icon('search',16)}<input type="search" id="search" placeholder="${hint}"
+    aria-label="${hint}" value="${viewState.query}" autocomplete="off" spellcheck="false"></label>`;
+}
+let processMode='list', exactName='';
+const collapsedTasks=new Set();
+function processPage() {
+  return html`<div class="toolbar"><div class="tools grow">${searchBox('Find a process or PID')}
+      ${select('filter','Process owner',[['','All owners'],['mine','My processes'],['root','Root'],['other','Other users']],viewState.filter)}
+      ${select('state','Process state',[['','All states'],['R','Running'],['S','Sleeping'],['T','Stopped'],['D','Waiting'],['Z','Zombie'],['I','Idle']],viewState.state)}
+    </div></div>
+    <div class="toolbar process-tools">
+      ${segment('process-mode',[['list','Processes'],['group','By name'],['tree','Process tree']],processMode)}
+      <span id="process-extra" class="muted"></span>
+    </div>
+    <div id="process-info" class="meta-row"></div>
+    <div class="panel table-panel" id="result"></div>`;
+}
+const batchSize=50;
+function sortedPage(list, fallback, descending=true) {
+  const key=viewState.sort||fallback;
+  const direction=(viewState.sort?viewState.desc:descending)?-1:1;
+  const result=list.slice();
+  if (key) result.sort((a,b)=>{
+    const x=a[key]??'',y=b[key]??'';
+    const cmp=typeof x==='number'?x-y:String(x).localeCompare(String(y));
+    return cmp*direction || (a.pid||0)-(b.pid||0);
+  });
+  viewState.offset=Math.min(viewState.offset,Math.max(0,Math.floor((list.length-1)/batchSize)*batchSize));
+  return result.slice(viewState.offset,viewState.offset+batchSize);
+}
+function sortHead(title,key,cls='') {
+  const active=key===viewState.sort;
+  return html`<th class="${cls}" aria-sort="${active?viewState.desc?'descending':'ascending':'none'}"><button class="column-sort ${active?'active':''}" data-cmd="sort" data-value="${key}">${title}${active?icon(viewState.desc?'down':'up',13):''}</button></th>`;
+}
+function tableView(headers,rows,count,emptyMessage='No matches',cls='') {
+  const start=viewState.offset;
+  if (!count) return empty(emptyMessage,viewState.query||viewState.filter||viewState.state?'Try another search or filter.':'','search');
+  return html`<div class="table-wrap"><table class="${cls}"><thead><tr>${headers}</tr></thead><tbody>${rows}</tbody></table></div>
+    ${count>batchSize?html`<div class="pager">
+      <span>${num(start+1)}–${num(Math.min(count,start+batchSize))} of ${num(count)}</span>
+      <div class="tools"><button class="btn" data-cmd="prev" ${start?'':'disabled'}>${icon('left',14)}Previous</button>
+      <button class="btn" data-cmd="next" ${start+batchSize>=count?'disabled':''}>Next${icon('right',14)}</button></div>
+    </div>`:''}`;
+}
+function updateList(markup) {
+  const el=$('#result');
+  if(!el) return;
+  const old=$('.table-wrap',el)?.scrollLeft||0;
+  const focus=el.contains(document.activeElement)?document.activeElement:null;
+  render(el,markup);
+  if(old && $('.table-wrap',el)) $('.table-wrap',el).scrollLeft=old;
+  if(focus?.dataset.cmd) {
+    const target=$$('[data-cmd]',el).find(b=>b.dataset.cmd===focus.dataset.cmd && b.dataset.value===focus.dataset.value);
+    target?.focus({preventScroll:true});
+  }
+}
+function owner(p) { return p.uid===current.uid?'You':p.uid===0?'root':p.uid===4294967295?'—':'UID '+p.uid; }
+function processKey(p) { return p.pid+':'+p.started; }
+function findProcess(key) { return current?.processes.find(p=>processKey(p)===key); }
+function updateProcesses() {
+  const d=current;
+  const {query,filter,state}=viewState;
+  if (!$('#result')) return;
+  const list=d.processes.filter(p=>
+    (!exactName || p.name===exactName) &&
+    (!query || p.name.toLowerCase().includes(query.toLowerCase()) || String(p.pid).includes(query)) &&
+    (!filter || (filter==='mine'?p.uid===d.uid:filter==='root'?p.uid===0:p.uid!==0 && p.uid!==d.uid)) &&
+    (!state || p.state===state));
+  if(processMode==='group'){updateGroups(list);return}
+  render($('#process-extra'),processMode==='tree'?
+    html`${button('fold-all','Collapse all','minus','plain')}${button('unfold','Expand all','plus','plain')}`:
+    exactName?button('clear-name','All process names','close','plain'):'');
+  const visible=processMode==='tree'?taskTree(list):list;
+  let rows;
+  if(processMode==='tree'){
+    viewState.offset=Math.min(viewState.offset,Math.max(0,Math.floor((visible.length-1)/batchSize)*batchSize));
+    rows=visible.slice(viewState.offset,viewState.offset+batchSize);
+  } else rows=sortedPage(list,'cpu');
+  render($('#process-info'),html`<span><strong>${num(list.length)}</strong> of ${num(d.processes.length)} processes</span>
+    <span>${num(list.reduce((n,p)=>n+p.threads,0))} threads · CPU per logical core</span>`);
+  const headers=[sortHead('Process','name'),sortHead('PID','pid','number'),sortHead('Owner','uid'),
+    sortHead('State','state'),sortHead('CPU','cpu','number'),sortHead('Memory','rss','number'),html`<th></th>`];
+  updateList(tableView(headers,rows.map(p=>html`<tr>
+    <td>${processMode==='tree'?treeName(p):taskName(p)}</td><td class="number muted">${p.pid}</td><td>${owner(p)}</td>
+    <td>${pill(processStates[p.state]||p.state,p.state==='R'?'good':p.state==='Z'?'bad':'neutral')}</td>
+    <td class="number"><strong class="${p.cpu>=90?'gold':p.cpu?'mint':''}">${p.cpu}%</strong></td>
+    <td class="number">${kib(p.rss)}</td>
+    <td class="actions">${button('process-detail','','more','plain','Inspect process '+p.pid,processKey(p))}</td>
+    </tr>`),visible.length,'No processes match','processes'));
+}
+function openProcess(key) {
+  const p=findProcess(key);
+  if (!p) {toast('That process is no longer running.');return}
+  activeProcess=key;
+  showDialog(p.name,html`<div id="process-detail"></div><div id="process-controls"></div>`,'process');
+  updateProcessDialog();
+}
+function updateProcessDialog() {
+  const p=findProcess(activeProcess);
+  if (!p) {
+    render($('#process-detail'),note('This process has exited. The controls have been disabled.'));
+    render($('#process-controls'),'');return;
+  }
+  const parent=current.processes.find(r=>r.pid===p.parent);
+  render($('#process-detail'),html`<div class="meta-row"><strong>PID ${p.pid} · ${owner(p)}</strong>${pill(processStates[p.state]||p.state)}</div>
+    <div class="detail-grid"><div>CPU<b>${p.cpu}%</b></div><div>Resident memory<b>${kib(p.rss)}</b></div><div>Threads<b>${num(p.threads)}</b></div></div>
+    ${information('Parent',parent?button('process-detail',parent.name+' · '+parent.pid,'up','small plain','Inspect parent process',processKey(parent)):String(p.parent))}
+    ${information('Direct children',String(current.processes.filter(row=>row.parent===p.pid).length))}
+    ${information('Running for',duration(Math.max(0,current.uptime-p.started/current.ticks)))}
+    ${information('Virtual memory',kib(p.virtual_kib))}
+    ${information('Nice value',String(p.nice))}`);
+  const disabled=p.pid<2||p.uid!==current.uid||p.state==='Z'||current.uid===0;
+  const control=$('#process-controls');
+  if(control.dataset.state===String(disabled)+p.state) return;
+  control.dataset.state=String(disabled)+p.state;
+  render(control,disabled?note('Controls are available for live processes owned by your account.'):
+    html`<div class="dialog-actions">
+      ${button('signal',p.state==='T'?'Resume':'Pause',p.state==='T'?'play':'pause','','',p.state==='T'?'Resume':'Pause')}
+      ${button('signal','End process','power','','Request a graceful exit','End')}
+      ${button('signal','Force quit','close','danger','Force this process to exit','Force quit')}
+    </div><p class="help muted">Each signal requires confirmation. Force quit can discard unsaved changes.</p>`);
+}
+
+function updateGroups(list) {
+  const groups=new Map();
+  for(const p of list){
+    const entry=groups.get(p.name)||{name:p.name,count:0,threads:0,cpu:0,rss:0};
+    entry.count++;entry.threads+=p.threads;entry.cpu+=p.cpu;entry.rss+=p.rss;
+    groups.set(p.name,entry);
+  }
+  const rows=sortedPage([...groups.values()],'cpu');
+  put('#process-extra','Open a group to inspect its processes.');
+  render($('#process-info'),html`<span>${num(groups.size)} names · ${num(list.length)} processes</span>
+    <span>Summed RSS can include shared pages more than once</span>`);
+  const cols=[sortHead('Name','name'),sortHead('Processes','count','number'),sortHead('Threads','threads','number'),
+    sortHead('CPU','cpu','number'),sortHead('Total RSS','rss','number')];
+  updateList(tableView(cols,rows.map(g=>html`<tr><td class="flexible">${button('group',g.name,'right','folder-btn','Inspect '+g.name,g.name)}</td>
+    <td class="number">${g.count}</td><td class="number">${g.threads}</td>
+    <td class="number mint">${g.cpu}%</td><td class="number">${kib(g.rss)}</td></tr>`),groups.size,'No processes match'));
+}
+function taskTree(list) {
+  const nodes=new Map(list.map(p=>[p.pid,{...p,children:[]}]));
+  const roots=[];
+  for(const node of nodes.values()){
+    const parent=nodes.get(node.parent);
+    if(parent && parent!==node)parent.children.push(node);
+    else roots.push(node);
+  }
+  const key=viewState.sort||'pid';
+  const compare=(a,b)=>((typeof a[key]==='number'?a[key]-b[key]:String(a[key]).localeCompare(String(b[key])))*(viewState.desc?-1:1))||a.pid-b.pid;
+  const rows=[],stack=roots.sort(compare).reverse().map(node=>[node,0]);
+  while(stack.length) {
+    const [node,depth]=stack.pop();
+    rows.push({...node,depth,count:node.children.length});
+    if(!collapsedTasks.has(processKey(node))){
+      for(const child of node.children.sort(compare).reverse())stack.push([child,depth+1]);
+    }
+  }
+  return rows;
+}
+function treeName(p) {
+  const key=processKey(p),folded=collapsedTasks.has(key);
+  return html`<div class="tree-name" style="padding-left:${Math.min(p.depth,6)*11}px">
+    ${p.count?button('fold','',folded?'plus':'minus','plain',(folded?'Expand ':'Collapse ')+p.count+' child processes',key):html`<span class="twig"></span>`}
+    ${taskName(p)}</div>`;
+}
+function switchProcessMode(mode) {
+  processMode=mode;exactName='';
+  viewState.sort=mode==='tree'?'pid':'cpu';viewState.desc=mode!=='tree';viewState.offset=0;
+  renderPage();
+}
+
+const serviceScopes=[['','All services'],['System','System'],['User','User']];
+const pkgTypes=[['','All formats'],['APT','APT'],['Flatpak · User','Flatpak · User'],['Flatpak · System','Flatpak · System'],['Snap','Snap']];
+let cleanerTab='Cache', packageTab='packages', journalScope='System', severity='warnings', journalUnit='', folder='';
+let startupTab='startup', bootScope='System', finder={target:'',scope:'0',action:'0'};
+let measuring='';
+let token=0;
+const has=(key)=>Object.hasOwn(db,key);
+const keyFor=()=>page==='startup'?startupTab:page==='packages'?packageTab:page==='cleaner'?
+  (cleanerTab==='System'?'maintenance':cleanerTab==='Trash'?'trash':'cache'):page;
+const rowKey = r => JSON.stringify([r.id,r.secondary]);
+const which=(list,value)=>list?.find(item=>rowKey(item)===value);
+const actionBtn = (cmd,row,label,symbol='',extra='') => button(cmd,label,symbol,'small '+extra,label+' · '+row.name,rowKey(row));
+const privateLocked = (hint='Protected by HostScope')=>html`<span class="locked" title="${hint}" aria-label="${hint}">${icon('lock',15)}</span>`;
+function toolbar(label, filters='', actions='', refresh=true) {
+  return html`<div class="toolbar"><div class="tools grow">${label?searchBox(label):''}${filters}</div>
+    <div class="tools">${actions}${refresh?button('refresh','Refresh','reload'):''}</div></div>`;
+}
+function clearFilters(sort='',desc=true) {
+  Object.assign(viewState,{query:'',filter:'',state:'',sort,desc,offset:0});
+  selected.clear();
+}
+function loadParams(key) {
+  switch(key) {
+    case 'finder':return ['finder',{...finder}];
+    case 'boot':return ['boot',{scope:bootScope}];
+    case 'trash': return ['cache',{scope:'Trash'}];
+    case 'cache': return ['cache',{scope:'Cache'}];
+    case 'browse':case 'analyze': return [key,{target:folder}];
+    case 'journal': return ['journal',{target:journalUnit,scope:journalScope,action:severity}];
+    default: return [key,{}];
+  }
+}
+function displayResult(key) {
+  if (key==='hardware') {
+    if(page==='hardware') updateHardware();
+    if(page==='overview'&&current) updateOverview(current);
+    updateHeader();
+    return;
+  }
+  if(page==='storage' && ['analyze','browse','volumes'].includes(key)) {updateStorage();return}
+  if (key==='apps' && dialogMode==='apps') {updateAppList();return}
+  if (key===keyFor() && managedPages.includes(page)) updateManager();
+}
+async function load(key,force=false) {
+  if (busy[key] && !force) return;
+  const id=++token;
+  busy[key]=id; problems[key]='';
+  if(key==='analyze')measuring=folder;
+  if (key!=='hardware') displayResult(key);
+  try {
+    const [op,args]=loadParams(key);
+    const data=await request(op,args);
+    if (busy[key]!==id) return;
+    if (data.kind!==op) throw new Error('Unexpected response for '+key);
+    db[key]=data;
+    if (key==='hardware') {
+      hardware=data.rows;
+      lastSensorTime=Date.now();
+      if (samples.length) samples.at(-1).temp=cpuTemp();
+      redraw();
+    }
+    if(key==='browse') folder=data.title;
+    if(key==='analyze' && data.title===folder && page==='storage') {
+      viewState.sort='bytes';viewState.desc=true;viewState.offset=0;
+    }
+    if (key==='cache' || key==='trash') selected.clear();
+  } catch(e) {
+    if (busy[key]!==id) return;
+    problems[key]=e.message;
+    if (key!=='hardware') delete db[key];
+  } finally {
+    if (busy[key]===id) {busy[key]=0;displayResult(key)}
+  }
+}
+const managedPages=['services','startup','cleaner','packages','sources','journal','finder'];
+function managerHeader() {
+  const f=(title,list)=>select('filter',title,list,viewState.filter);
+  const s=(title,list)=>select('state',title,list,viewState.state);
+  if(page==='services') return toolbar('Find a service',[
+    f('Service scope',serviceScopes),
+    s('Status',[['','Any state'],['active','Active'],['inactive','Inactive'],['failed','Failed'],['enabled','Enabled at boot'],['disabled','Disabled at boot']])]);
+  if(page==='startup') return html`<div class="toolbar">
+    ${segment('startup',[['startup','Login apps'],['boot','Boot timings']],startupTab)}
+    ${startupTab==='startup'?button('add-app','Add application','plus','primary'):''}</div>
+    ${startupTab==='startup'?toolbar('Find a startup app',f('Entry status',[['','All entries'],'Configured','Disabled'])):
+       toolbar('Filter boot units',select('boot-scope','Boot timing scope',['System','User'],bootScope))}`;
+  if(page==='finder')return finderForm();
+  if(page==='sources') return toolbar('Search software sources',f('Source status',[['','All sources'],'Enabled','Disabled']),
+    button('open-sources','Manage sources','external','','Add, edit or remove sources in the system tool'));
+  if(page==='packages') return html`<div class="toolbar">
+      ${segment('packages',[['packages','Installed'],['updates','Available updates']],packageTab)}
+      ${button('refresh','Refresh','reload')}</div>
+      ${toolbar('Search names and versions',packageTab==='packages'?f('Package format',pkgTypes):'','',false)}`;
+  if(page==='journal') return html`
+    <div class="toolbar">${segment('log-scope',[['System','System'],['User','User'],['Kernel','Kernel']],journalScope)}
+      ${button('refresh','Refresh','reload')}</div>
+    ${journalUnit?html`<div class="tools unit-label">${pill(journalUnit,'good')}${button('all-logs','Clear service filter','close','plain')}</div>`:''}
+    ${toolbar('Search visible entries',select('severity','Minimum severity',[['errors','Errors'],['warnings','Warnings and errors'],['all','All priorities']],severity),'',false)}`;
+  if (page==='cleaner') return html`<div class="toolbar">
+    ${segment('cleaner',[['Cache','Cache & logs'],['Trash','Trash'],['System','System']],cleanerTab)}
+    <div class="tools">${cleanerTab==='Trash'?button('open-trash','Open Trash','external'):''}
+      ${button('refresh',cleanerTab==='System'?'Refresh':has(keyFor())?'Scan again':'Scan now','reload',has(keyFor())?'':'primary')}</div></div>
+    ${cleanerTab!=='System'?html`<div class="toolbar cleaner-tools">
+      <div class="tools grow">${searchBox('Filter items')}${cleanerTab==='Cache'?f('Category',[['','All categories'],'App cache','Thumbnails','Old logs']):''}</div>
+      <div id="selection-tools" class="tools"></div>
+    </div>`:''}`;
+  return '';
+}
+function managerPage() {
+  return html`${managerHeader()}<div id="notices"></div><div class="meta-row" id="meta"></div>
+    <div class="panel table-panel" id="result"></div>`;
+}
+function serviceTable(list) {
+  const cols=[sortHead('Unit','name'),sortHead('Scope','secondary'),sortHead('Status','primary'),sortHead('Autostart','state'),html`<th></th>`];
+  const rows=sortedPage(list,'name',false).map(r=>html`<tr>
+    <td class="flexible"><strong>${r.name}</strong><small>${r.detail}</small></td><td class="nowrap">${r.secondary}</td>
+    <td>${pill(r.primary,statusColor(r.primary))}</td><td>${r.state}</td>
+    <td class="actions">${actionBtn('unit',r,'Details','right')}</td></tr>`);
+  return tableView(cols,rows,list.length,'No matching services');
+}
+function openUnit(row) {
+  if (!row) return;
+  choices.unit=row;
+  const running=row.primary==='active', automatic=row.state==='enabled';
+  const control=(key,title,symbol,extra='')=>button('unit-change',title,symbol,extra,'',key);
+  showDialog(row.name,html`<p class="help">${row.detail||row.name}</p>
+    ${information('Scope',row.secondary)}${information('Current state',pill(row.primary,statusColor(row.primary)))}
+    ${information('Automatic startup',row.state)}
+    ${row.locked||row.state.startsWith('masked')?note('Controls are unavailable for protected, masked or template units.'):
+      html`<div class="inset"><h3>Current session</h3>
+        <div class="tools">${running?control('stop','Stop','power','danger'):control('start','Start','play','primary')}
+        ${running?control('restart','Restart','reload'):''}</div>
+        ${['enabled','disabled'].includes(row.state)?html`<h3>Automatic startup</h3>
+          ${automatic?control('disable','Disable autostart','minus'):control('enable','Enable autostart','plus')}`:''}
+      </div>`}
+    <div class="dialog-actions">${button('unit-logs','View journal','logs')}</div>`,'unit');
+}
+function startupTable(list) {
+  const cols=[sortHead('Application','name'),sortHead('Origin','secondary'),sortHead('At login','primary'),html`<th></th>`];
+  const rows=sortedPage(list,'name',false).map(r=>html`<tr>
+    <td class="flexible"><strong>${r.name}</strong><small>${r.id}${r.detail?' · '+r.detail:''}</small></td>
+    <td>${r.state||r.secondary}</td><td>${pill(r.primary,statusColor(r.primary))}</td>
+    <td class="actions">${actionBtn('toggle-startup',r,r.primary==='Disabled'?'Enable':'Disable')}
+      ${r.secondary==='User'?actionBtn('remove-startup',r,r.state==='Override'?'Reset':'Remove','','plain'):''}</td>
+    </tr>`);
+  return tableView(cols,rows,list.length,'No matching startup applications');
+}
+function appPicker() {
+  showDialog('Add a startup application',html`<p class="muted help">Choose an installed application to launch when you sign in. You can review its command before saving.</p>
+    <label class="search">${icon('search',16)}<input id="app-query" type="search" placeholder="Search installed apps" aria-label="Search installed apps"></label>
+    <div class="picker" id="app-list"></div>`,'apps');
+  $('#app-query').focus();
+  load('apps',true);
+}
+function updateAppList(){
+  const target=$('#app-list');
+  if(!target) return;
+  if(busy.apps) {render(target,spinning('Reading launchers…'));return}
+  if(problems.apps) {render(target,note(problems.apps,'danger'));return}
+  const list=(db.apps?.rows||[]).filter(r=>matchText(r,$('#app-query').value));
+  render(target,list.length?list.map(r=>html`<button class="pick" data-cmd="add-startup" data-value="${r.id}">
+    ${icon('box',18)}<span><strong>${r.name}</strong><small>${r.id}</small></span>${icon('plus')}</button>`):
+    empty('No available applications','Already configured applications are excluded.'));
+}
+function packageTable(list) {
+  const installed=packageTab==='packages';
+  const cols=[sortHead('Package','name'),sortHead(installed?'Version':'Available','primary'),sortHead(installed?'Format':'Architecture','secondary')];
+  if(installed) cols.push(sortHead('Size','bytes','number'),html`<th></th>`);
+  return tableView(cols,sortedPage(list,installed?'bytes':'name',installed).map(r=>html`<tr>
+    <td class="flexible"><strong>${r.name}</strong><small>${r.detail||r.state}</small></td><td class="version">${r.primary||'—'}</td>
+    <td>${r.secondary}</td>${installed?html`<td class="number">${r.bytes?bytes(r.bytes):'—'}</td>
+      <td class="actions">${r.locked?privateLocked():actionBtn('uninstall',r,'Uninstall','','danger-outline')}</td>`:''}
+    </tr>`),list.length,installed?'No installed packages match':viewState.query?'No updates match':'No APT updates in the local index');
+}
+function sourcesTable(list) {
+  const cols=[sortHead('Repository','name'),sortHead('Suites','state'),sortHead('Status','primary'),html`<th></th>`];
+  return tableView(cols,sortedPage(list,'name',false).map(r=>html`<tr>
+    <td class="flexible"><strong>${r.name}</strong><small>${r.secondary}</small></td>
+    <td class="version">${r.state}<small>${r.detail}</small></td>
+    <td>${pill(r.primary,statusColor(r.primary))}</td>
+    <td class="actions">${r.locked?privateLocked('Managed by the system'):actionBtn('source-toggle',r,r.primary==='Enabled'?'Disable':'Enable')}</td>
+    </tr>`),list.length,'No matching software sources');
+}
+function logTable(list) {
+  return tableView([html`<th>Local time</th><th>Source</th><th>Message</th>`],
+    sortedPage(list,'').map(r=>html`<tr><td class="log-time">${r.primary.slice(11,19)}<small>${r.primary.slice(0,10)}</small></td>
+      <td class="log-unit">${r.secondary}</td><td class="log-msg">${r.name}</td></tr>`),list.length,'No matching events','logs');
+}
+
+function chosenRows() {return (db[keyFor()]?.rows||[]).filter(r=>selected.has(r.id))}
+function selectionTools() {
+  const rows=chosenRows(), disabled=!rows.length || changing;
+  const action=(label,iconName,cls='')=>html`<button class="btn ${cls}" data-cmd="cleanup" data-value="${label}" ${disabled?'disabled':''}>${icon(iconName,15)}${label}</button>`;
+  render($('#selection-tools'),html`${selected.size?button('clear-selection','Clear','','plain'):''}
+    ${cleanerTab==='Trash'?[action('Restore','restore'),action('Delete','trash','danger')]:action('Move to Trash','trash','primary')}`);
+  if($('#chosen')) put('#chosen',num(rows.length)+' selected · '+bytes(rows.reduce((total,r)=>total+r.bytes,0)));
+}
+function cleanTable(list) {
+  if(cleanerTab==='System') return html`<div class="system-tasks">${list.map(r=>html`<section>
+      <div><h2>${r.name}</h2><b>${r.bytes?bytes(r.bytes)+' · ':''}${r.primary||'Unavailable'}</b><p class="help">${r.detail}</p></div>
+      ${r.locked?pill('Unavailable'):actionBtn('system-cleanup',r,'Review','clean')}</section>`)}
+      <div class="help muted">These operations apply to every user. HostScope will ask you to confirm before administrator authorization.</div></div>`;
+  const rows=sortedPage(list,'bytes');
+  choices.visible=rows;
+  const all=rows.length&&rows.every(r=>selected.has(r.id));
+  const cols=[html`<th class="checkbox"><input type="checkbox" id="select-page" aria-label="Select this page" ${all?'checked':''}></th>`,
+    sortHead('Item','name'),sortHead('Category','primary'),sortHead('Size','bytes','number')];
+  return tableView(cols,rows.map(r=>html`<tr class="${selected.has(r.id)?'selected':''}">
+    <td class="checkbox"><input type="checkbox" aria-label="Select ${r.name}" data-pick="${r.id}" ${selected.has(r.id)?'checked':''}></td>
+    <td class="flexible"><strong>${r.name}</strong><small>${r.detail||r.id}</small></td>
+    <td class="nowrap">${r.primary}</td><td class="number">${bytes(r.bytes)}</td></tr>`),list.length,cleanerTab==='Trash'?'No matching items in your home Trash':'No cleanup items match');
+}
+function updateManager() {
+  if(!$('#result')) return;
+  const key=keyFor(), data=db[key];
+  render($('#notices'),'');render($('#meta'),'');render($('#selection-tools'),'');
+  if(busy[key]) { updateList(spinning(page==='cleaner'?'Scanning local files…':'Loading '+key+'…'));return; }
+  if(problems[key]) {
+    updateList(empty('Could not load this view',problems[key],'alert',button(key==='finder'?'find':'refresh','Try again','reload')));return;
+  }
+  if(!data) {
+    if(page==='finder')updateList(empty('Search your home folder','Search for part of a filename or choose a size or date filter. Hidden entries, symlinks and other filesystems are skipped.','folder'));
+    else if(page==='cleaner') updateList(empty('Review before you clean','Scan local cache folders and application logs older than seven days. Nothing is selected automatically.','clean',button('refresh','Scan now','search','primary')));
+    else updateList(spinning());
+    return;
+  }
+  const {filter,state,query}=viewState;
+  const list=data.rows.filter(r=>{
+    if(!matchText(r,query)) return false;
+    if(filter && (page==='services'||page==='packages'?r.secondary:r.primary)!==filter) return false;
+    if(state==='inactive') return ['unloaded','inactive'].includes(r.primary);
+    if(state && r.state!==state && r.primary!==state) return false;
+    return true;
+  });
+  const extra=key==='boot'?'Times can overlap. Unit activation duration alone does not establish how much it delayed boot.':
+    key==='cache'?'Cache and thumbnails can be rebuilt. Close affected apps first. Links are skipped. Space is reclaimed only after deletion from Trash.':
+    key==='trash'?'Home Trash only. Restore keeps existing files. Deleting a selection is permanent.':
+    key==='startup'?'A configured entry may still be limited by its desktop environment or login conditions.':'';
+  render($('#notices'),[note(data.notice),key==='boot' && data.detail?html`<section class="panel boot-info"><h3>${icon('time')}Last startup</h3><p>${data.detail}</p></section>`:'',note(extra)]);
+  if (key==='cache' || key==='trash'){
+    const scan=$('[data-cmd="refresh"]');
+    if (scan){render(scan,html`${icon('reload',16)}Scan again`);scan.classList.remove('primary');scan.title='Scan again';scan.setAttribute('aria-label','Scan again')}
+  }
+  let detail='';
+  if(key==='services') detail=num(list.filter(r=>r.primary==='active').length)+' active · '+num(list.filter(r=>r.primary==='failed').length)+' failed';
+  if(key==='packages') detail='Sizes are estimates · Protected items are locked';
+  if(key==='sources') detail='Protected sources are read-only';
+  if(key==='finder')detail=bytes(list.reduce((n,row)=>n+row.bytes,0))+' in matched files';
+  if(key==='boot')detail='Measured by systemd-analyze';
+  if(key==='journal') detail='Current boot · 250 latest entries per filter';
+  if(key==='cache'||key==='trash') detail=html`<b id="chosen" class="mint"></b>`;
+  if(key!=='maintenance') render($('#meta'),html`<span>${num(list.length)} of ${num(data.rows.length)} ${page==='cleaner'?'items':key==='journal'?'entries':key==='startup'?'entries':key==='boot'?'units':key==='finder'?'files':key}
+    ${page==='cleaner'?' · '+bytes(list.reduce((total,r)=>total+r.bytes,0)):''}</span>${detail}`);
+  const fn={services:serviceTable,startup:startupTab==='boot'?bootTable:startupTable,finder:finderTable,cleaner:cleanTable,packages:packageTable,sources:sourcesTable,journal:logTable}[page];
+  updateList(fn(list));
+  if(page==='cleaner') selectionTools();
+}
+function storagePage() {
+  return html`<div class="toolbar"><h2>Local filesystems</h2>${button('refresh','Refresh','reload')}</div>
+    <div class="volumes" id="volumes"></div>
+    <section class="panel drive-panel"><div class="panel-title"><h2>Physical drives</h2><span class="muted">Current throughput</span></div>
+      <div id="drive-rates"></div></section>
+    <div class="toolbar storage-tools"><h2>Space analyzer</h2>
+      <div class="tools">${button('home-folder','Home','folder')}${button('rescan','Calculate sizes','search','primary')}</div></div>
+    <div id="folder-filter">${searchBox('Filter this folder')}</div>
+    <div id="analyzer-meta"></div><div id="analyzer" class="panel table-panel"></div>`;
+}
+function driveRates(){
+  if(!current) return;
+  render($('#drive-rates'),current.drives.length?current.drives.map(d=>html`<div class="drive">
+    <strong>${icon('drive')}${d.name}</strong><span>Read <b class="gold">${speed(d.incoming)}</b></span>
+    <span>Write <b class="rose">${speed(d.outgoing)}</b></span></div>`):empty('No supported block devices detected','','drive'));
+}
+function updateStorage() {
+  if(!$('#volumes'))return;
+  render($('#volumes'),busy.volumes?spinning('Checking volumes…'):problems.volumes?note(problems.volumes,'danger'):
+    db.volumes?.rows.map(r=>{
+      const n=diskPercent(r.bytes,r.free),reserve=Math.max(0,r.total-r.bytes-r.free);
+      return html`<section class="panel volume"><div class="panel-title"><h3 title="${r.name}">${icon('drive')}${r.name==='/'?'Root · /':r.name.split('/').pop()}</h3>
+        <strong class="${n>=90?'rose':n>=80?'gold':'mint'}">${n}%</strong></div>
+        <small title="${r.name}">${r.primary} · ${r.secondary}</small>${meter(n,n>=90?'rose':n>=80?'gold':'mint')}
+        <span>${bytes(r.free)} available · ${bytes(r.total)} total</span>
+        <small class="reserve">${bytes(r.bytes)} used${reserve?' · '+bytes(reserve)+' reserved':''}</small></section>`;
+    }));
+  driveRates();
+  render($('#analyzer-meta'),'');
+  const el=$('#analyzer'), measured=db.analyze?.title===folder;
+  const data=measured?db.analyze:db.browse;
+  const calc=$('[data-cmd="rescan"]');
+  calc.disabled=!!busy.analyze||!!busy.browse||!data;
+  const label=busy.analyze?'Calculating…':measured?'Recalculate':'Calculate sizes';
+  render(calc,html`${icon(busy.analyze?'time':'search',15)}${label}`);
+  calc.title=busy.analyze?'Scanning '+measuring:label;calc.setAttribute('aria-label',label);
+  if(busy.browse||!data&&!problems.browse){render(el,spinning('Listing this folder…'));return}
+  if(problems.browse){render(el,empty('Folder unavailable',problems.browse,'alert',button('home-folder','Browse home','folder')));return}
+  const path=data.title, home=data.check, total=Number(data.detail)||0;
+  const trail=[{name:'Home',path:home}];
+  for(const name of path.substring(home.length).split('/').filter(Boolean)) trail.push({name,path:trail.at(-1).path+'/'+name});
+  const message=busy.analyze?'Calculating sizes for '+measuring+'. You can continue browsing.':problems.analyze||data.notice;
+  render($('#analyzer-meta'),html`${note(message)}<div class="meta-row">
+      <div class="breadcrumbs">${trail.map((r,i)=>html`${i?icon('right',13):''}<button class="text-link" data-cmd="folder" data-value="${r.path}">${r.name}</button>`)}</div>
+      <b>${measured?bytes(total)+' · ':''}${num(data.rows.length)} items</b></div>`);
+  const matches=data.rows.filter(r=>r.name.toLowerCase().includes(viewState.query.toLowerCase()));
+  const list=sortedPage(matches,measured?'bytes':'');
+  render(el,tableView([sortHead('Name','name'),sortHead('Size','bytes','number'),html`<th>${measured?'Share':'Type'}</th>`],
+    list.map(r=>html`<tr><td class="flexible">${r.primary==='Folder'?button('folder',r.name,'folder','folder-btn',r.name,r.id):
+      html`<span class="file">${icon('file',15)}${r.name}</span>`}</td><td class="number">${measured||r.primary==='File'?bytes(r.bytes):'—'}</td>
+      <td class="bar-cell">${measured?meter(pct(r.bytes,total),r.primary==='Folder'?'mint':'blue'):r.primary}</td></tr>`),matches.length,viewState.query?'No matches':'This folder is empty'));
+}
+async function applyChange(op,params,refresh) {
+  if(changing)return;
+  changing=true;
+  document.body.classList.add('changing');
+  const originalPage=page;
+  try{
+    const result=await request(op,params);
+    if(result.kind==='done'){
+      recordAction(result.notice);
+      if(dialog.open)closeDialog();
+      if(refresh) {
+        if(originalPage===page)load(refresh,true);
+        else delete db[refresh];
+      }
+      if(op==='cleanup') {selected.clear();delete db.trash;delete db.cache}
+      if(op==='uninstall') delete db.updates;
+      if(op==='startup-change') delete db.apps;
+    }
+    toast(result.notice);
+  }catch(e){
+    if(dialog.open) {
+      const box=$('.dialog-body',dialog);
+      let feedback=$('.action-error',box);
+      if(!feedback){feedback=document.createElement('div');feedback.className='action-error';box.append(feedback)}
+      render(feedback,note(e.message,'danger'));
+      feedback.scrollIntoView({block:'nearest'});
+    } else toast(e.message,true);
+    if(refresh && originalPage===page)load(refresh,true);
+  }finally{changing=false;document.body.classList.remove('changing')}
+}
+function handleManagement(cmd,value) {
+  const row=['unit','toggle-startup','remove-startup','uninstall','source-toggle','system-cleanup'].includes(cmd)?which(db[keyFor()]?.rows,value):null;
+  const modify=(action)=>applyChange('startup-change',{target:row.id,action},'startup');
+  switch(cmd) {
+    case 'unit':openUnit(row);break;
+    case 'boot-logs':journalScope=bootScope;journalUnit=value;severity='all';navigate('journal');break;
+    case 'boot-unit':navigate('services');viewState.filter=bootScope;viewState.query=value;renderPage();break;
+    case 'find':runFinder();break;
+    case 'preset':{
+      $('#filename').value='';
+      $('[data-select="size"]').value=value==='recent'?'0':value;
+      $('[data-select="mtime"]').value=value==='recent'?'7':'0';
+      runFinder();break;
+    }
+    case 'open-folder':request('open-folder',{target:value}).then(r=>toast(r.notice)).catch(e=>toast(e.message,true));break;
+    case 'inspect-folder':folder=value;navigate('storage');break;
+    case 'unit-change':{
+      const r=choices.unit;
+      applyChange('service',{target:r.id,scope:r.secondary,action:value},'services');break;
+    }
+    case 'unit-logs':
+      journalScope=choices.unit.secondary;journalUnit=choices.unit.id;severity='all';closeDialog();navigate('journal');break;
+    case 'all-logs':journalUnit='';navigate('journal');break;
+    case 'add-app':appPicker();break;
+    case 'add-startup':applyChange('startup-change',{target:value,action:'Add'},'startup');break;
+    case 'toggle-startup':if(row)modify(row.primary==='Disabled'?'Enable':'Disable');break;
+    case 'remove-startup':if(row)modify('Remove');break;
+    case 'uninstall':if(row)applyChange('uninstall',{scope:row.secondary,target:row.id},'packages');break;
+    case 'source-toggle':if(row)applyChange('source-change',{target:row.id,action:row.primary==='Enabled'?'Disable':'Enable'},'sources');break;
+    case 'open-sources':case 'open-trash':applyChange('open',{target:cmd==='open-sources'?'sources':'trash'});break;
+    case 'clear-selection':selected.clear();updateManager();break;
+    case 'cleanup':applyChange('cleanup',{scope:cleanerTab,action:value,items:[...selected]},keyFor());break;
+    case 'system-cleanup':if(row)applyChange('system-cleanup',{target:row.id},'maintenance');break;
+    case 'rescan':load('analyze');break;
+    case 'folder':case 'home-folder':
+      folder=cmd==='folder'?value:cmd==='home-folder'?'':folder;
+      clearFilters();$('#search').value='';load('browse',true);break;
+  }
+}
+
+function bootTable(list) {
+  const max=Math.max(1,...list.map(row=>row.bytes));
+  const cols=[sortHead('Unit','name'),sortHead('Duration','bytes','number'),html`<th>Relative time</th><th></th>`];
+  const rows=sortedPage(list,'bytes').map(r=>html`<tr>
+    <td class="flexible">${r.state==='service'?button('boot-unit',r.name,'services','folder-btn','Find this service',r.name):r.name}</td>
+    <td class="number">${r.primary}</td><td class="bar-cell">${meter(100*r.bytes/max,'blue')}</td>
+    <td class="actions">${r.state==='service'?button('boot-logs','Journal','logs','small','View logs for '+r.name,r.name):''}</td></tr>`);
+  return tableView(cols,rows,list.length,'No matching boot timings');
+}
+function finderForm() {
+  return html`<div class="toolbar">
+    <label class="search">${icon('search',16)}<input id="filename" type="search" maxlength="240" value="${finder.target}" placeholder="Filename contains…" aria-label="Filename contains"></label>
+    <div class="tools">${select('size','Minimum size',[['0','Any size'],['10','Over 10 MiB'],['100','Over 100 MiB'],['500','Over 500 MiB'],['1024','Over 1 GiB'],['4096','Over 4 GiB']],finder.scope)}
+    ${select('mtime','Last modified',[['0','Any time'],['1','Last 24 hours'],['7','Last 7 days'],['30','Last 30 days']],finder.action)}
+    ${button('find','Search','search','primary')}</div></div>
+    <div class="tools preset-row"><span class="muted">Quick searches</span>${button('preset','Over 100 MiB','','small','','100')}
+      ${button('preset','Over 1 GiB','','small','','1024')}${button('preset','Last 7 days','','small','','recent')}</div>`;
+}
+function runFinder() {
+  if(busy.finder){toast('The file search is still running.');return}
+  finder={target:$('#filename').value.trim(),scope:$('[data-select="size"]').value,action:$('[data-select="mtime"]').value};
+  if(finder.scope==='0' && finder.action==='0' && finder.target.length<2){
+    toast('Enter at least two characters or select a filter.',true);$('#filename').focus();return;
+  }
+  clearFilters('bytes');load('finder');
+}
+function finderTable(list) {
+  const cols=[sortHead('File','name'),sortHead('Modified','total'),sortHead('Size','bytes','number'),html`<th></th>`];
+  return tableView(cols,sortedPage(list,'bytes').map(r=>html`<tr>
+    <td class="flexible"><strong>${r.name}</strong><small>${r.primary}</small></td>
+    <td class="nowrap">${r.total?new Date(r.total*1000).toLocaleDateString('en-GB'):'—'}</td>
+    <td class="number">${bytes(r.bytes)}</td><td class="actions">
+      ${button('inspect-folder','','drive','plain','Analyze containing folder',r.primary)}
+      ${button('open-folder','','folder','plain','Open containing folder',r.primary)}</td>
+    </tr>`),list.length,'No matching files');
+}
+
+const sections=[
+  ['Monitor',[
+    ['overview','Overview','home','Live system activity'],
+    ['resources','Resources','pulse','CPU, memory, load, network and disk trends'],
+    ['processes','Processes','processes','Inspect tasks and manage your own processes'],
+    ['storage','Storage','drive','Volumes, drive activity and folder sizes'],
+    ['hardware','Hardware','hardware','Sensors, graphics and power · updates every 10 seconds']]],
+  ['Manage',[
+    ['services','Services','services','Manage system and personal systemd units'],
+    ['startup','Startup apps','rocket','Choose what starts when you sign in'],
+    ['cleaner','Cleaner','clean','Review local files and system cleanup options'],
+    ['packages','Packages','box','Installed software and available APT updates'],
+    ['sources','Software sources','sources','Review configured APT repositories']]],
+  ['Inspect',[['finder','File finder','search','Search visible files in your home folder'],['journal','Journal','logs','Search recent log entries from this boot']]],
+];
+const destinations=[...sections.flatMap(group=>group[1]),
+  ['settings','Preferences','settings','Display, sampling and local alerts'],
+  ['alerts','Activity log','bell','Threshold events and confirmed actions in this session']];
+const eventLog=[], elevated=new Map(), streak={};
+function navigationItem([key,label,symbol]) {
+  return html`<button class="nav" title="${label}" aria-label="${label}" data-page="${key}">${icon(symbol,18)}<span>${label}</span></button>`;
+}
+function rail() {
+  render($('#rail'),html`<div class="brand"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+    <rect width="34" height="34" rx="10" fill="var(--mint)"/><path d="M5 18h6l3.7-9 4.6 16 3.4-10 1.8 3H29" fill="none" stroke="#0a2423" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    <strong>HostScope</strong></div>
+    <nav>${sections.map(([label,items])=>html`<div class="nav-group"><span class="group-label">${label}</span>${items.map(navigationItem)}</div>`)}</nav>
+    <div class="rail-bottom">${navigationItem(destinations.find(r=>r[0]==='settings'))}</div>`);
+}
+function tools() {
+  render($('#global-tools'),html`
+    <button class="btn search-btn" title="Quick search (Ctrl+K)" aria-label="Quick search" data-cmd="quick">${icon('search',16)}<kbd>Ctrl K</kbd></button>
+    <button class="btn live-btn ${paused?'paused':''}" data-cmd="pause" title="${paused?'Resume sampling':'Pause sampling'}" aria-label="${paused?'Resume sampling':'Pause sampling'}">
+      <i class="dot"></i>${paused?'Paused':'Live'}<span>${paused?'':prefs.interval+'s'}</span>${icon(paused?'play':'pause',14)}</button>
+    <button class="btn bell-btn" data-page="alerts" title="Activity log" aria-label="Activity log">${icon('bell',17)}<i id="alarm-dot" hidden></i></button>
+    ${button('report','Export','report','export','Export a local report')}`);
+  updateHeader();
+}
+function updateHeader(){
+  const target=destinations.find(r=>r[0]===page);
+  put('#title',target[1]);
+  const os=resource('System');
+  const info=page==='overview'?[os?.name||'Linux',os?.secondary,os?.detail].filter(Boolean).join('  ·  '):target[3];
+  put('#subtitle',info);
+  $('#subtitle').title=info;
+  const dot=$('#alarm-dot');
+  if(dot)dot.hidden=!elevated.size;
+  $$('.nav').forEach(el=>{if (el.dataset.page===page)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});
+}
+function renderPage() {
+  const content=page==='overview'?overview():page==='processes'?processPage():
+    page==='resources'?resourcePage():page==='hardware'?hardwarePage():
+    page==='storage'?storagePage():page==='settings'?settingsPage():
+    page==='alerts'?activityLog():managerPage();
+  render($('#view'),content);
+  hover=null;updateHeader();
+  if(current) updateLive();
+  if(page==='hardware') updateHardware();
+  if(page==='storage') updateStorage();
+  if(managedPages.includes(page))updateManager();
+  redraw();
+}
+function navigate(target) {
+  if(!destinations.some(r=>r[0]===target)) return;
+  if(dialog.open)closeDialog();
+  if(page!==target) $('#toast').hidden=true;
+  if(page==='journal' && target!=='journal') journalUnit='';
+  page=target;
+  if(page==='processes'){processMode='list';exactName='';clearFilters('cpu')}
+  else if(page==='cleaner'||page==='finder'||(page==='startup'&&startupTab==='boot')||(page==='packages'&&packageTab==='packages'))clearFilters('bytes');
+  else if(page==='journal'||page==='storage')clearFilters();
+  else clearFilters('name',false);
+  renderPage();
+  $('#main').scrollTop=0;
+  if(page==='hardware' && !paused)load('hardware');
+  if(page==='storage'){load('volumes');load('browse',true)}
+  if(managedPages.includes(page) && page!=='finder' && (page!=='cleaner'||cleanerTab!=='Cache')) load(keyFor(),true);
+}
+function updateLive() {
+  if(page==='overview')updateOverview(current);
+  if(page==='processes')updateProcesses();
+  if(page==='resources')updateResources(current);
+  if(page==='storage')driveRates();
+  if(dialog.open&&dialogMode==='process')updateProcessDialog();
+  redraw();
+}
+function onSample(data) {
+  if(paused&&current)return;
+  current=data;
+  addSample(data);
+  checkAlerts(samples.at(-1));
+  updateLive();
+}
+function refresh(){
+  if(page==='hardware')load('hardware',true);
+  if(page==='storage')load('volumes',true);
+  if(managedPages.includes(page))load(keyFor(),true);
+}
+function updateFilter() {
+  if(page==='processes' && current)updateProcesses();
+  else if(page==='storage')updateStorage();
+  else updateManager();
+}
+function setSegment(name,key) {
+  if(name==='process-mode'){switchProcessMode(key);return}
+  if(name==='range'){
+    prefs.range=Number(key);
+    $$('[data-segment="range"]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.value===key)));
+    savePrefs();redraw();return;
+  }
+  if(name==='cleaner') cleanerTab=key;
+  else if(name==='startup') startupTab=key;
+  else if(name==='packages') packageTab=key;
+  else if(name==='log-scope'){journalScope=key;journalUnit=''}
+  navigate(page);
+}
+function applyPreferences(value) {
+  const clean={...defaults};
+  if([1,2,5].includes(value?.interval)) clean.interval=value.interval;
+  if([60,300,900].includes(value?.range)) clean.range=value.range;
+  if(value?.theme==='light')clean.theme='light';
+  if(typeof value?.tray==='boolean')clean.tray=value.tray;
+  if(typeof value?.alerts==='boolean')clean.alerts=value.alerts;
+  for(const key of ['cpu','memory','disk','temperature']) {
+    if(Number.isInteger(value?.[key]) && value[key]>=50 && value[key]<=100)clean[key]=value[key];
+  }
+  prefs=clean;
+  document.documentElement.dataset.theme=prefs.theme;
+}
+function setIntervalNative() {
+  return request('interval',{target:paused?'0':String(prefs.interval)}).catch(e=>toast(e.message,true));
+}
+async function savePrefs() {
+  try {await request('settings',{target:JSON.stringify(prefs)})}catch(e){toast(e.message,true)}
+}
+function settingsPage(){
+  const setting=(label,detail,control)=>html`<div class="pref-row"><div><strong>${label}</strong><small>${detail}</small></div>${control}</div>`;
+  return html`<div class="preferences">
+    <section class="panel"><div class="panel-title"><h2>Display & sampling</h2>${button('reset-prefs','Restore defaults','restore','plain')}</div>
+    ${setting('Appearance','Applies to this window.',select('theme','Appearance',[['dark','Dark'],['light','Light']],prefs.theme))}
+    ${setting('Update interval','Longer intervals reduce the sampling workload.',select('interval','Sampling rate',[[1,'1 second'],[2,'2 seconds'],[5,'5 seconds']],prefs.interval))}
+    ${setting('System tray','Show a CPU indicator and quick menu on supported panels. Minimize to keep monitoring. Closing the window quits.',html`<input type="checkbox" class="switch" id="tray-toggle" aria-label="System tray" ${prefs.tray?'checked':''}>`)}
+    ${setting('Chart window','The last 15 minutes are kept in memory.',select('range','Chart history',ranges,prefs.range))}
+    </section>
+    <section class="panel"><div class="panel-title"><h2>Threshold alerts</h2>${pageLink('alerts','View activity')}</div>
+    ${setting('In-app alerts','Report sustained high readings in this session.',html`<input type="checkbox" class="switch" id="alerts-toggle" aria-label="In-app alerts" ${prefs.alerts?'checked':''}>`)}
+    ${[['cpu','CPU usage'],['memory','Memory usage'],['disk','Root disk usage'],['temperature','CPU temperature']].map(([key,label])=>
+      setting(label,'Alert at or above this reading.',select('pref-'+key,label,Array.from({length:11},(_,i)=>[50+i*5,(50+i*5)+(key==='temperature'?' °C':'%')]),prefs[key])))}
+    </section>
+    <section class="panel"><h2>HostScope 0.3.0</h2>
+      <p class="help">Built with Blood, GTK and WebKitGTK. Metrics, event history and process names stay in this session. Only preferences are saved automatically. Reports are saved locally when you choose Export.</p>
+      <div class="key-summary"><span><kbd>Ctrl K</kbd> Quick search</span><span><kbd>Ctrl F</kbd> Filter</span><span><kbd>Esc</kbd> Close</span></div></section>
+  </div>`;
+}
+async function toggleTray(enabled,persist=true) {
+  const field=$('#tray-toggle');
+  if(field)field.disabled=true;
+  try{
+    await request('tray',{target:enabled?'on':'off'});
+    prefs.tray=enabled;
+    if(persist)savePrefs();
+  } catch(e) {
+    prefs.tray=false;toast(e.message,true);
+  } finally {
+    const toggle=$('#tray-toggle');
+    if(toggle){toggle.disabled=false;toggle.checked=prefs.tray}
+  }
+}
+function changedPref(key,value) {
+  applyPreferences({...prefs,[key]:value});
+  if(key==='interval')setIntervalNative();
+  if(['alerts','cpu','memory','disk','temperature'].includes(key)) {elevated.clear();Object.keys(streak).forEach(k=>delete streak[k])}
+  savePrefs();tools();redraw();
+}
+function addEvent(message,type) {
+  eventLog.unshift({message,type,at:Date.now()});
+  if(eventLog.length>100)eventLog.pop();
+  if(page==='alerts')render($('#view'),activityLog());
+  updateHeader();
+}
+function recordAction(text){addEvent(text,'Action')}
+function checkAlerts(point) {
+  if (!prefs.alerts) return;
+  for (const [key,label,value] of [['cpu','CPU usage',point.cpu],['memory','Memory',point.memory],['disk','Root disk',point.disk],['temperature','CPU temperature',point.temp]]) {
+    const active=elevated.has(key);
+    if (!Number.isFinite(value)) {streak[key]=0;continue}
+    if (point.gap) streak[key]=0;
+    if (value>=prefs[key]) {
+      streak[key]=(streak[key]||0)+1;
+      if(streak[key]>=3 && !active) {
+        const msg=label+' reached '+Math.round(value)+(key==='temperature'?' °C':'%');
+        elevated.set(key,msg);addEvent(msg,'Alert');toast(msg,true);
+      }
+    } else {
+      streak[key]=0;
+      if(active && value<prefs[key]-3) {
+        if($('#toast').textContent.includes(elevated.get(key)))$('#toast').hidden=true;
+        elevated.delete(key);addEvent(label+' returned below the threshold.','Resolved')}
+    }
+  }
+}
+function activityLog(){
+  return html`<div class="toolbar"><div class="tools">${pill(elevated.size+' active',elevated.size?'bad':'good')}${pageLink('settings','Alert preferences')}</div>
+    ${button('clear-history','Clear history','trash')}</div>
+    ${[...elevated.values()].map(msg=>note(msg,'danger'))}
+    <div class="panel event-list">${eventLog.length?eventLog.map(e=>html`<div><span>${formatTime(e.at)}</span>
+      ${pill(e.type,e.type==='Alert'?'bad':e.type==='Resolved'?'good':'neutral')}<strong>${e.message}</strong></div>`):
+      empty('No recent events','Completed actions and threshold alerts will appear here.','bell')}</div>`;
+}
+function reportDialog() {
+  if(!current||!samples.length){toast('Waiting for the first sample.');return}
+  showDialog('Export a report',html`<p class="help">Save ${num(samples.length)} readings covering ${duration(Math.floor((samples.at(-1).at-samples[0].at)/1000))}. Includes CPU, memory, load, disk, network rates and CPU temperature where available.</p>
+    ${note('No process names, file paths, network addresses or journal messages are included.')}
+    <div class="dialog-actions">${button('export','Save CSV','report','','','csv')}${button('export','Save JSON','report','primary','','json')}</div>`,'export');
+}
+async function exportReport(format) {
+  const readings=samples.map(s=>({
+    timestamp:new Date(s.at).toISOString(),cpu_percent:s.cpu,memory_percent:s.memory,
+    swap_percent:s.swap,disk_percent:s.disk,receive_bytes_s:s.rx,send_bytes_s:s.tx,
+    read_bytes_s:s.read,write_bytes_s:s.written,load_1m:s.load1,load_5m:s.load5,load_15m:s.load15,
+    cpu_temp_c:s.temp,process_count:s.tasks,cpu_stall_percent:s.cpuStall,memory_stall_percent:s.memStall,io_stall_percent:s.ioStall
+  }));
+  const contents=format==='csv'?[Object.keys(readings[0]).join(','),...readings.map(r=>Object.values(r).join(','))].join('\r\n')+'\r\n':
+    JSON.stringify({application:'HostScope',version:'0.3.0',cores:current.cores.length,memory_kib:current.memory_total,readings},null,2)+'\n';
+  closeDialog();
+  try{const r=await request('export',{target:format,contents});toast(r.notice)}catch(e){toast(e.message,true)}
+}
+function quickSearch() {
+  showDialog('Quick search',html`<label class="search">${icon('search',17)}<input id="quick-input" type="search" placeholder="Search tools, processes or PIDs" aria-label="Search tools and processes"></label>
+    <div id="quick-results" class="picker"></div>`,'quick');
+  $('#quick-input').focus();quickResults();
+}
+function quickResults() {
+  const query=$('#quick-input').value.toLowerCase().trim();
+  const pages=destinations.filter(r=>(r[1]+' '+r[3]).toLowerCase().includes(query));
+  const tasks=query&&current?current.processes.filter(r=>r.name.toLowerCase().includes(query)||String(r.pid).includes(query)).slice(0,12):[];
+  render($('#quick-results'),pages.length||tasks.length?html`${pages.map(([key,label,symbol])=>html`<button class="pick" data-page="${key}">${icon(symbol)}<span>${label}</span>${icon('right',15)}</button>`)}
+    ${tasks.map(p=>html`<button class="pick" data-cmd="process-detail" data-value="${processKey(p)}">${icon('processes')}<span>${p.name} · PID ${p.pid}</span>${icon('right',15)}</button>`)}`:empty('No matches'));
+}
+
+document.addEventListener('click',e=>{
+  const el=e.target.closest('button');
+  if(!el||el.disabled)return;
+  const {page:target,segment:name,cmd,value}=el.dataset;
+  if(target){navigate(target);return}
+  if(name){setSegment(name,value);return}
+  switch(cmd) {
+    case 'close':closeDialog();break;
+    case 'dismiss':$('#toast').hidden=true;break;
+    case 'quick':quickSearch();break;
+    case 'pause':paused=!paused;setIntervalNative();tools();redraw();if(!paused)load('hardware');break;
+    case 'refresh':refresh();break;
+    case 'report':reportDialog();break;
+    case 'export':exportReport(value);break;
+    case 'expand':expandChart(value);break;
+    case 'chart':
+      chartMode=value;
+      const expand=$('.history [data-cmd="expand"]');
+      expand.dataset.value=value;expand.title='Expand '+chartName(value);expand.setAttribute('aria-label',expand.title);
+      $$('[data-cmd="chart"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.value===value)));
+      render($('#overview-plot'),plot(chartMode));redraw();break;
+    case 'fold':
+      if(collapsedTasks.has(value))collapsedTasks.delete(value);else collapsedTasks.add(value);
+      updateProcesses();break;
+    case 'fold-all':case 'unfold':
+      collapsedTasks.clear();
+      if(cmd==='fold-all')current.processes.forEach(p=>collapsedTasks.add(processKey(p)));
+      viewState.offset=0;updateProcesses();break;
+    case 'group':
+      viewState.query=value;
+      switchProcessMode('list');exactName=value;updateProcesses();break;
+    case 'clear-name':viewState.query='';switchProcessMode('list');break;
+    case 'process-detail':openProcess(value);break;
+    case 'signal':{
+      const p=findProcess(activeProcess);
+      if(!p){toast('This process exited.');return}
+      applyChange('process',{action:value,target:String(p.pid),stamp:String(p.started)});break;
+    }
+    case 'sort':
+      viewState.desc=viewState.sort===value?!viewState.desc:['pid','cpu','rss','bytes'].includes(value);
+      viewState.sort=value;viewState.offset=0;updateFilter();break;
+    case 'prev':case 'next':
+      viewState.offset=Math.max(0,viewState.offset+(cmd==='next'?batchSize:-batchSize));
+      updateFilter();
+      $(page==='storage'?'#analyzer':'#result')?.scrollIntoView({block:'start'});break;
+    case 'reset-prefs':if(prefs.tray)toggleTray(false,false);applyPreferences(defaults);elevated.clear();setIntervalNative();savePrefs();tools();renderPage();break;
+    case 'clear-history':eventLog.length=0;renderPage();break;
+    default:handleManagement(cmd,value);
+  }
+});
+document.addEventListener('input',e=>{
+  if(e.target.id==='search'){exactName='';viewState.query=e.target.value.trim();viewState.offset=0;updateFilter()}
+  if(e.target.id==='app-query')updateAppList();
+  if(e.target.id==='quick-input')quickResults();
+});
+document.addEventListener('change',e=>{
+  const el=e.target,key=el.dataset.select,val=el.value;
+  if(key==='state'||key==='filter'){viewState[key]=val;viewState.offset=0;updateFilter()}
+  if(key==='boot-scope'){bootScope=val;viewState.offset=0;load('boot',true)}
+  if(key==='severity'){severity=val;viewState.offset=0;load('journal',true)}
+  if(key==='link'){linkFilter=val;redraw()}
+  if(key==='drive'){diskFilter=val;redraw()}
+  if(key==='theme')changedPref(key,val);
+  if(key==='range'||key==='interval')changedPref(key,Number(val));
+  if(key?.startsWith('pref-'))changedPref(key.slice(5),Number(val));
+  if(el.id==='tray-toggle')toggleTray(el.checked);
+  if(el.id==='alerts-toggle')changedPref('alerts',el.checked);
+  if (el.hasAttribute('data-pick')||el.id==='select-page'){
+    const ids=el.id==='select-page'?choices.visible.map(r=>r.id):[el.dataset.pick];
+    const tentative=new Set(selected);
+    for(const id of ids)if(el.checked)tentative.add(id);else tentative.delete(id);
+    if(tentative.size>60){el.checked=false;toast('Select up to 60 items for one review.',true)}
+    else {selected.clear();tentative.forEach(id=>selected.add(id))}
+    updateManager();
+    if (el.dataset.pick)$$('[data-pick]').find(n=>n.dataset.pick===el.dataset.pick)?.focus({preventScroll:true});
+  }
+});
+dialog.addEventListener('click',e=>{
+  if (e.target!==dialog)return;
+  const r=dialog.getBoundingClientRect();
+  if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeDialog();
+});
+dialog.addEventListener('close',()=>{
+  if(dialog.open)return;
+  dialog.classList.remove('zoom');dialog.replaceChildren();
+  hover=null;redraw();
+});
+dialog.addEventListener('cancel',()=>{activeProcess=null;dialogMode=''});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Enter' && e.target.id==='filename'){e.preventDefault();runFinder();return}
+  if(e.key==='Escape' && dialog.open){e.preventDefault();closeDialog();return}
+  if(e.ctrlKey && e.key.toLowerCase()==='k'){e.preventDefault();quickSearch();return}
+  if(e.ctrlKey && e.key.toLowerCase()==='f'){
+    e.preventDefault();
+    const field=dialog.open?$('input[type=search]',dialog):$('#search, #filename');
+    if(field){field.focus();field.select()}else if(!dialog.open)quickSearch();
+    return;
+  }
+  if(dialog.open && ['apps','quick'].includes(dialogMode)){
+    if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();$('.pick',dialog)?.click()}
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+      e.preventDefault();const items=$$('input[type=search],.pick',dialog);
+      items[clamp(items.indexOf(document.activeElement)+(e.key==='ArrowDown'?1:-1),0,items.length-1)]?.focus();
+    }
+  }
+});
+async function startup() {
+  rail();tools();navigate('overview');
+  load('hardware');
+  try {
+    const preferences=await request('settings');
+    applyPreferences(JSON.parse(preferences.notice));
+    if(prefs.tray)toggleTray(true,false);
+    setIntervalNative();tools();renderPage();
+  }catch(e){toast(e.message,true)}
+  setInterval(()=>{if(!paused&&!busy.hardware)load('hardware')},10000);
+}
+startup();
+
+
+// Seed the same history model the desktop uses, without altering the browser clock.
+const demoStart = Date.now();
+let demoIndex = 900;
+hardware = demoInventory.hardware;
+for (let i=0;i<demoIndex;i++) {
+  const data=demoSample(i);
+  addSample(data,demoStart-(demoIndex-i)*1000);
+  samples.at(-1).temp=Math.round(42+data.cpu*.42);
+}
+onSample(demoSample(demoIndex));
+setInterval(()=>{
+  demoIndex++;
+  if(!document.hidden && !paused && demoIndex%prefs.interval===0)onSample(demoSample(demoIndex));
+},1000);
+
+const railNode=$('#rail'), menuNode=$('#menu'), drawer=matchMedia('(max-width: 660px)');
+function toggleMenu(open=false) {
+  open=drawer.matches&&open;
+  document.body.classList.toggle('menu-open',open);
+  $('#curtain').hidden=!open;
+  menuNode.setAttribute('aria-expanded',String(open));
+  menuNode.setAttribute('aria-label',open?'Close navigation':'Open navigation');
+  railNode.inert=drawer.matches&&!open;
+  $('#workspace').inert=open;
+  if(open)($('.nav[aria-current]',railNode)||$('.nav',railNode)).focus();
+}
+toggleMenu();
+menuNode.addEventListener('click',()=>toggleMenu($('#curtain').hidden));
+$('#curtain').addEventListener('click',()=>toggleMenu());
+railNode.addEventListener('click',e=>{if(e.target.closest('.nav'))toggleMenu()});
+drawer.addEventListener('change',()=>toggleMenu());
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('#curtain').hidden){toggleMenu();menuNode.focus()}
+});
+$('#help').addEventListener('click',()=>{
+  toggleMenu();
+  showDialog('Explore HostScope',html`
+    <p class="help">HostScope is an open-source Linux desktop monitor built with Blood. This preview runs in your browser with sample data. It cannot read files, change services or access your computer’s readings.</p>
+    <h3>Try these views</h3>
+    <div class="picker">${[
+      ['resources','Resources','Select a CPU core for a closer look.'],
+      ['processes','Processes','Switch to Tree and follow a parent process.'],
+      ['storage','Storage','Calculate sizes, then open Downloads.'],
+      ['startup','Startup apps','Compare boot timings for system services.']
+    ].map(([key,name,detail])=>html`<button class="pick" data-page="${key}">${icon('arrow')}<span><strong>${name}</strong><small>${detail}</small></span></button>`)}</div>
+    <p class="help">Download the desktop app for real monitoring. The first package targets Pop!_OS 24.04 on x86-64.</p>
+  `,'about');
+});
+function followLink(){
+  const key=location.hash.slice(1);
+  if(destinations.some(r=>r[0]===key)&&key!==page)navigate(key);
+}
+window.addEventListener('hashchange',followLink);
+followLink();
+new MutationObserver(()=>{
+  if(location.protocol==='https:' && location.hash!==(page==='overview'?'':'#'+page))
+    history.replaceState(null,'',location.pathname+(page==='overview'?'':'#'+page));
+}).observe($('#title'),{childList:true});
+
+</script>
+</body>
+</html>
